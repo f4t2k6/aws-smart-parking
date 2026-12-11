@@ -1,4 +1,4 @@
-### 1. Các dịch vụ bắt buộc dùng
+### 1. Các dịch vụ bắt buộc dùng + Kiến thức
 
 Rekognition: dịch vụ Amazon nhận diện chữ trong ảnh thành text
 
@@ -11,6 +11,18 @@ DynamoDB: dịch vụ database NoSQL serverless, mô hình data [key - value] v�
 Athena: truy vấn dữ liệu serverless, chạy query SQL trên data lưu trữ trong S3
 
 API Gateway: cửa trước tiếp nhận request đến các service backend ở trên, xác thực phân quyền, kiểm soát lưu lượng
+
+---
+
+Glue Data Catalog: lưu schema (tên bảng, các cột, data type và data nằm ở đâu trong S3), vì S3 chỉ lưu ở định dạng JSON, nó giúp Athena đọc được và chạy query SQL
+
+AWS CloudFormation: dịch vụ IaC (Infrastructure as Code), khai báo tài nguyên EC2, IAM… trong .ymal rồi nó tự tạo / cập nhật / xóa
+
+AWS SAM: serverless application model - mở rộng của CloudFormation chuyên cho ứng dụng serverless (Lambda, API Gateway, DynamoDB)
+
+LabRole: IAM Role tạo sẵn trong Learner Lab, gán quyền cho các service như EC2 / Lambda khi thực hành
+
+Tags: các cặp [key - value] gắn lên tài nguyên (S3, EC2, Lambda…) để phân loại quản lý, theo dõi chi phí và phân quyền
 
 ***Yêu cầu nâng cao***
 
