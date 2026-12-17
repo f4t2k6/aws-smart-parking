@@ -1,0 +1,16 @@
+file,plate_masked,vehicle_type,plate_lines,plate_color,environment,lighting,angle,distance,plate_condition,difficulty,resolution,sample_file
+img_01.jpg,59-X3 50*.**,motorbike,2,white,indoor,indoor_light,slight_top_down,close,clean,easy,2560x1920,
+img_02.jpg,50-AA 28*.**,motorbike,2,white,indoor,indoor_light,straight,close,clean,easy,2560x1920,
+img_03.jpg,50-AC 76*.**,motorbike,2,white,indoor,daylight,straight,close,clean,easy,2560x1920,sample_01.jpg
+img_04.jpg,83-ZY 00*.**,motorbike,2,white,outdoor,daylight,top_down_tilted,close,glare,medium,940x2046,
+img_05.jpg,59-X3 38*.**,motorbike,2,white,indoor,indoor_light,straight,close,clean,easy,2560x1920,
+img_06.jpg,50-AF 78*.**,motorbike,2,white,indoor,indoor_light,straight,close,clean,easy,1080x1920,
+img_07.jpg,59-D1 22*.**,motorbike,2,white,indoor,daylight,straight,close,clean,easy,1920x1080,sample_02.jpg
+img_08.jpg,50-N2 35*.**,motorbike,2,white,indoor,night_flash,rotated,close,clean,medium,1080x1920,
+img_09.jpg,61-B1 70*.**,motorbike,2,white,outdoor,harsh_sun,top_down,medium,faded,hard,920x1920,sample_03.jpg
+img_10.jpg,69-AA 92*.**,motorbike,2,white,outdoor,night_flash,straight,medium,clean,medium,1920x2560,
+img_11.jpg,50-N1 15*.**,motorbike,2,white,indoor,night_flash,straight,close,clean,easy,1920x2560,
+img_12.jpg,66-F1 74*.**,motorbike,2,white,indoor,night_flash,rotated,medium,clean,medium,1080x1920,
+img_13.jpg,72-K1 35*.**,motorbike,2,white,indoor,night_flash,straight,close,dirty,medium,1080x1920,
+img_14.jpg,59-NA 24*.**,motorbike,2,white,indoor,night_flash,straight,medium,clean,medium,1180x2560,
+img_15.jpg,59-NA 05*.**,motorbike,2,white,indoor,night_flash,straight,close,faded,medium,1920x2560,
