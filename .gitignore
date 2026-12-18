@@ -1,1 +1,15 @@
+# Private data (original photos, ground truth)
 data/raw/
+
+# uv / Python virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local env files
+.env
