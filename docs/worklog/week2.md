@@ -4,6 +4,7 @@
 |-|-|-|-|
 |17/12|- Chụp và chọn lọc 15 ảnh biển số xe máy 2 dòng<br />- Tạo data/raw (private) chứa 15 ảnh gốc và ground\_truth.csv<br />- Tạo data/metadata.csv chứa thông tin về thời gian, môi trường... (trừ thông tin biển số) của ảnh chụp<br />- Tạo data/samples chứa 3 ảnh biển số đã che mờ, dùng để minh chứng báo cáo và show trong repository|Data Engineer|2h|
 |18/12|- Thiết kế khóa chính và tạo bảng DynamoDB 'ParkingSessions'<br />(docs/evidence/week2/)|Cloud/DevOps Engineer|1h|
+|18/12|- Thêm 3 ảnh biển số raw mới vào tập Test, cập nhật thêm cho ground\_truth.csv và metadata.csv|||
 
 
 
