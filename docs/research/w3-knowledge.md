@@ -9,7 +9,7 @@
 |3|Lambda `plate-detect` (container + ECR): cắt vùng biển số, lưu vào `crops/`|Xong, đang chạy v2|
 |4|Lambda `read-text` + chuẩn hóa: đọc biển số ra text|Xong|
 |5|Lambda `process-entry-exit` + tính phí|Xong|
-|6|Nối pipeline v1: S3 event kích hoạt cả chuỗi|Chưa làm|
+|6|Nối pipeline v1: S3 event kích hoạt cả chuỗi|Xong|
 |7|Bảo mật: PITR, throttling cho API, bucket chỉ nhận HTTPS|Mới xong PITR|
 |8|CloudWatch dashboard + cảnh báo SNS|Chưa làm|
 |9|Báo cáo tuần 3 + worklog|Đang làm|
@@ -21,7 +21,7 @@ Luồng xử lý:
 
 `raw-images/` → `plate-detect` → `crops/` → `read-text` → `process-entry-exit` → DynamoDB + `events/`
 
-Hiện tại từng Lambda vẫn được gọi bằng tay. Mỗi Lambda nhận JSON, thêm kết quả của mình rồi trả JSON ra, không tự gọi Lambda khác. Nhờ vậy khi chuyển sang Step Functions không phải viết lại.
+Khi có ảnh mới trong `raw-images/`, S3 tự kích hoạt Lambda `pipeline-v1`, hàm này gọi lần lượt ba Lambda xử lý. Mỗi Lambda xử lý nhận JSON, thêm kết quả của mình rồi trả JSON ra, không tự gọi Lambda khác. Nhờ vậy khi chuyển sang Step Functions không phải viết lại.
 
 ### 2\. Train YOLO11n và export ONNX
 
@@ -36,7 +36,7 @@ Hiện tại từng Lambda vẫn được gọi bằng tay. Mỗi Lambda nhận 
   title = { Vietnam license-plate Dataset },
   type = { Open Source Dataset },
   author = { Tran Ngoc Xuan Tin K15 HCM },
-  howpublished = { \\url{ https://universe.roboflow.com/tran-ngoc-xuan-tin-k15-hcm-dpuid/vietnam-license-plate-h8t3n } },
+  howpublished = { \\\\url{ https://universe.roboflow.com/tran-ngoc-xuan-tin-k15-hcm-dpuid/vietnam-license-plate-h8t3n } },
   url = { https://universe.roboflow.com/tran-ngoc-xuan-tin-k15-hcm-dpuid/vietnam-license-plate-h8t3n },
   journal = { Roboflow Universe },
   publisher = { Roboflow },
@@ -187,7 +187,7 @@ Hiện tại từng Lambda vẫn được gọi bằng tay. Mỗi Lambda nhận 
 
 **Kiểm tra**
 
-* 11 ca unit test cho hàm tính phí. Tổng cộng cả repo là 31 ca
+* 11 ca unit test cho hàm tính phí. Tổng cộng cả repo lúc này là 31 ca
 * Test trên AWS với biển số bịa: vào 08:00, ra 11:30
 
 ```json
@@ -202,15 +202,49 @@ Hiện tại từng Lambda vẫn được gọi bằng tay. Mỗi Lambda nhận 
 ```
 
 * Tính tay: 3 giờ 30 phút làm tròn thành 4 giờ. 5.000đ cho 2 giờ đầu + 2 giờ × 2.000đ = 9.000đ
-* Trên AWS mới test `ENTRY` và `EXIT`. Các tình huống còn lại mới chạy trên AWS giả lập (moto)
+* Trên AWS đã test `ENTRY` và `EXIT`. Các tình huống còn lại mới chạy trên AWS giả lập (moto)
 
-### 7\. Bảo mật
+### 7\. Pipeline v1: S3 tự kích hoạt cả chuỗi
+
+**Luồng xử lý**
+
+1. Client gọi API `POST /upload-url` để xin link, rồi upload ảnh vào `raw-images/`
+2. S3 gọi Lambda `pipeline-v1`
+3. `pipeline-v1` gọi lần lượt `plate-detect` → `read-text` → `process-entry-exit`, lấy output của hàm trước làm input cho hàm sau
+4. Kết quả nằm trong DynamoDB và `events/`
+
+**Cấu hình**
+
+* Lambda `pipeline-v1`: Python 3.14, 256 MB RAM, timeout 150s, vì phải chờ cả ba hàm con
+* S3 event `s3:ObjectCreated:\*`, lưu trong `infra/s3-notification.json`
+* Bộ lọc prefix `raw-images/`. Pipeline cũng ghi file vào `crops/` và `events/` trong cùng bucket, không có bộ lọc thì mỗi file đó lại kích hoạt pipeline, thành vòng lặp tốn tiền
+* Cấp quyền cho S3 gọi Lambda bằng `add-permission`, giới hạn đúng bucket và account của project
+
+**Xử lý lỗi**
+
+* Hàm con lỗi thì dừng cả chuỗi. Code kiểm tra trường `FunctionError`, vì `StatusCode` vẫn là 200 khi có lỗi
+* Hạn chế của v1: ảnh xử lý lỗi chưa được lưu lại để chạy lại. Phần này sẽ làm với Step Functions và SQS DLQ
+
+**Kiểm tra**
+
+* 3 ca unit test cho `pipeline-v1`. Tổng cộng cả repo là 34 ca
+* `scripts/send\_photo.py` giả lập camera ở cổng: xin link, upload ảnh, chờ kết quả. Script che 3 số cuối của biển số khi in ra màn hình
+* Test trọn vẹn trên AWS với `img\_01`:
+
+|Lượt|Giờ|Kết quả|Thời gian gửi|Phí|Chờ kết quả|
+|-|-|-|-|-|-|
+|Vào|17:35:29|`ENTRY`|-|-|7 giây|
+|Ra|17:37:18|`EXIT`|1 phút|5.000đ|5 giây|
+
+* Phí đúng vì xe gửi dưới 2 giờ. Thời gian chờ được tính từ lúc upload xong đến lúc có file trong `events/`
+
+### 8\. Bảo mật
 
 * Bật PITR cho `ParkingSessions` để khôi phục bảng về một thời điểm trước đó
 * Repo public không chứa ảnh gốc, biển số thật hay credentials. `data/raw/`, `build/` nằm trong `.gitignore`
 * `scripts/update\_credentials.py` lấy credentials của Learner Lab từ clipboard, lưu ngoài repo và không in ra màn hình
 
-### 8\. Lỗi đã gặp và cách sửa
+### 9\. Lỗi đã gặp và cách sửa
 
 |Lỗi|Nguyên nhân|Cách sửa|
 |-|-|-|
@@ -222,7 +256,7 @@ Hiện tại từng Lambda vẫn được gọi bằng tay. Mỗi Lambda nhận 
 
 Lambda trả `StatusCode: 200` ngay cả khi code bị lỗi. Phải xem thêm trường `FunctionError`.
 
-### 9\. Minh chứng (`docs/evidence/week3/`)
+### 10\. Minh chứng (`docs/evidence/week3/`)
 
 |Ảnh|Nội dung|
 |-|-|
@@ -234,9 +268,11 @@ Lambda trả `StatusCode: 200` ngay cả khi code bị lỗi. Phải xem thêm t
 |06|20 ca test chuẩn hóa biển số|
 |07|So sánh 5 cách đưa ảnh vào Rekognition|
 |08|Kết quả Lambda `read-text` (đã che 3 số cuối)|
-|09|31 ca test của cả repo|
+|09|31 ca test của cả repo (tính đến bước 5)|
 |10|Phiên `CLOSED` trong DynamoDB, phí 9.000đ|
 |11|File sự kiện trong `events/`|
+|12|S3 kích hoạt Lambda `pipeline-v1`|
+|13|Test trọn vẹn: xe vào và xe ra với ảnh thật (đã che 3 số cuối)|
 
 
 
