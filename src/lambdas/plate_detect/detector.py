@@ -50,3 +50,14 @@ def crop_plate(image, box, pad=0.15):
         min(image.width, int(x2 + px)),
         min(image.height, int(y2 + py)),
     ))
+
+
+def on_canvas(crop, factor=3):
+    """Center the crop on a gray canvas.
+
+    Rekognition splits or drops characters when the text fills the whole image,
+    so the plate must take up only a part of it (see scripts/compare_crops.py).
+    """
+    canvas = Image.new("RGB", (crop.width * factor, crop.height * factor), (128, 128, 128))
+    canvas.paste(crop, (crop.width * (factor - 1) // 2, crop.height * (factor - 1) // 2))
+    return canvas

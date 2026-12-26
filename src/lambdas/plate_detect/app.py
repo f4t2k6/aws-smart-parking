@@ -3,7 +3,7 @@ import os
 
 import boto3
 
-from detector import PlateDetector, crop_plate, load_image
+from detector import PlateDetector, crop_plate, load_image, on_canvas
 
 MIN_CONFIDENCE = float(os.environ.get("MIN_CONFIDENCE", "0.1"))
 
@@ -26,7 +26,7 @@ def lambda_handler(event, context):
     if detected:
         crop_key = f"crops/{direction}/{os.path.splitext(rest)[0]}.jpg"
         buffer = io.BytesIO()
-        crop_plate(image, box).save(buffer, "JPEG", quality=95)
+        on_canvas(crop_plate(image, box)).save(buffer, "JPEG", quality=92)
         s3.put_object(
             Bucket=bucket, Key=crop_key, Body=buffer.getvalue(), ContentType="image/jpeg"
         )
