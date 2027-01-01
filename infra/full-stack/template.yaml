@@ -1,0 +1,203 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Smart parking - the whole system in one stack (upload API, pipeline v2, storage)
+
+Parameters:
+  BucketName:
+    Type: String
+    Default: smart-parking-24110118-use1
+    Description: S3 names are global. Pick another one if the old account still holds this name.
+  PlateDetectTag:
+    Type: String
+    Default: v2
+    Description: Image tag in the ECR repository plate-detect (pushed before this deploy)
+
+# Learner Lab: at most 10 Lambda environments at once in the whole account.
+# ReservedConcurrentExecutions is a hard cap per function: 2 + 2 + 2 + 1 = 7.
+Globals:
+  Function:
+    Architectures: [x86_64]
+
+Resources:
+  # ---------- Storage ----------
+  ParkingBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      VersioningConfiguration: { Status: Enabled }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      # The web page uploads straight to S3 with a presigned URL
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: ["*"]
+            AllowedMethods: [PUT]
+            AllowedHeaders: [content-type]
+            MaxAge: 3000
+      NotificationConfiguration:
+        EventBridgeConfiguration: { EventBridgeEnabled: true }
+
+  HttpsOnlyPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ParkingBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt ParkingBucket.Arn, !Sub "${ParkingBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  ParkingSessions:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ParkingSessions
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: plate, AttributeType: S }
+        - { AttributeName: entryTime, AttributeType: S }
+      KeySchema:
+        - { AttributeName: plate, KeyType: HASH }
+        - { AttributeName: entryTime, KeyType: RANGE }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+        RecoveryPeriodInDays: 35
+
+  # ---------- Upload API ----------
+  UploadApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: smart-parking-api
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [POST, OPTIONS]
+        AllowHeaders: [content-type]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 2
+        ThrottlingRateLimit: 5
+
+  GetUploadUrl:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: get-upload-url
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      Runtime: python3.14
+      Handler: app.lambda_handler
+      CodeUri: ../../src/lambdas/get_upload_url
+      MemorySize: 128
+      Timeout: 10
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref ParkingBucket
+          UPLOAD_PREFIX: raw-images/
+          URL_EXPIRES: "300"
+      Events:
+        UploadUrl:
+          Type: HttpApi
+          Properties: { ApiId: !Ref UploadApi, Path: /upload-url, Method: POST }
+
+  # ---------- Pipeline workers ----------
+  PlateDetect:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: plate-detect
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      PackageType: Image
+      ImageUri: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/plate-detect:${PlateDetectTag}
+      MemorySize: 2048
+      Timeout: 60
+      ReservedConcurrentExecutions: 2
+
+  ReadText:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: read-text
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      Runtime: python3.14
+      Handler: app.lambda_handler
+      CodeUri: ../../src/lambdas/read_text
+      MemorySize: 256
+      Timeout: 30
+      ReservedConcurrentExecutions: 2
+
+  ProcessEntryExit:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: process-entry-exit
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      Runtime: python3.14
+      Handler: app.lambda_handler
+      CodeUri: ../../src/lambdas/process_entry_exit
+      MemorySize: 256
+      Timeout: 30
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ParkingSessions
+          FIRST_BLOCK_HOURS: "2"
+          FIRST_BLOCK_FEE: "5000"
+          HOURLY_FEE: "2000"
+          DAILY_CAP: "30000"
+
+  # ---------- Step Functions + DLQ ----------
+  RecognitionDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: recognition-dlq
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  ParkingPipeline:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: parking-pipeline
+      Type: STANDARD
+      DefinitionUri: ../parking_pipeline.asl.json
+      DefinitionSubstitutions:
+        PlateDetectArn: !GetAtt PlateDetect.Arn
+        ReadTextArn: !GetAtt ReadText.Arn
+        ProcessEntryExitArn: !GetAtt ProcessEntryExit.Arn
+        DlqUrl: !Ref RecognitionDlq
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+
+  PhotoUploadedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: parking-photo-uploaded
+      EventPattern:
+        source: [aws.s3]
+        detail-type: [Object Created]
+        detail:
+          bucket:
+            name: [!Ref ParkingBucket]
+          object:
+            key: [{ prefix: raw-images/ }]
+      Targets:
+        - Id: parking-pipeline
+          Arn: !Ref ParkingPipeline
+          RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+          InputTransformer:
+            InputPathsMap:
+              bucket: $.detail.bucket.name
+              key: $.detail.object.key
+            InputTemplate: '{"bucket": <bucket>, "key": <key>}'
+
+Outputs:
+  ApiEndpoint:
+    Value: !GetAtt UploadApi.ApiEndpoint
+  Bucket:
+    Value: !Ref ParkingBucket
+  StateMachineArn:
+    Value: !Ref ParkingPipeline
+  DlqUrl:
+    Value: !Ref RecognitionDlq

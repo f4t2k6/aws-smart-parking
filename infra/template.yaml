@@ -1,0 +1,60 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Smart parking pipeline v2 - Step Functions with bounded retries and an SQS DLQ
+
+Parameters:
+  BucketName:
+    Type: String
+    Default: smart-parking-24110118-use1
+
+Resources:
+  # Photos that could not be processed, kept for 14 days
+  RecognitionDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: recognition-dlq
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  ParkingPipeline:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: parking-pipeline
+      Type: STANDARD
+      DefinitionUri: parking_pipeline.asl.json
+      # The Lambda functions already exist, the template only points to them
+      DefinitionSubstitutions:
+        PlateDetectArn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:plate-detect
+        ReadTextArn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:read-text
+        ProcessEntryExitArn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:process-entry-exit
+        DlqUrl: !Ref RecognitionDlq
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+
+  # New photo in raw-images/ -> start one execution
+  PhotoUploadedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: parking-photo-uploaded
+      EventPattern:
+        source: [aws.s3]
+        detail-type: [Object Created]
+        detail:
+          bucket:
+            name: [!Ref BucketName]
+          object:
+            key: [{ prefix: raw-images/ }]
+      Targets:
+        - Id: parking-pipeline
+          Arn: !Ref ParkingPipeline
+          RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+          InputTransformer:
+            InputPathsMap:
+              bucket: $.detail.bucket.name
+              key: $.detail.object.key
+            InputTemplate: '{"bucket": <bucket>, "key": <key>}'
+
+Outputs:
+  StateMachineArn:
+    Value: !Ref ParkingPipeline
+  DlqUrl:
+    Value: !Ref RecognitionDlq

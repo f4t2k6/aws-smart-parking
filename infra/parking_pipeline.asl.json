@@ -1,0 +1,96 @@
+{
+  "Comment": "Parking pipeline v2. Input: {bucket, key}. Every failure ends in the DLQ.",
+  "StartAt": "DetectPlate",
+  "States": {
+    "DetectPlate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${PlateDetectArn}", "Payload.$": "$" },
+      "OutputPath": "$.Payload",
+      "TimeoutSeconds": 70,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.TooManyRequestsException", "Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"],
+          "IntervalSeconds": 2, "MaxAttempts": 6, "BackoffRate": 2, "MaxDelaySeconds": 30, "JitterStrategy": "FULL"
+        },
+        { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }
+      ],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "SendErrorToDLQ" }],
+      "Next": "ReadText"
+    },
+    "ReadText": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${ReadTextArn}", "Payload.$": "$" },
+      "OutputPath": "$.Payload",
+      "TimeoutSeconds": 40,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.TooManyRequestsException", "Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "ThrottlingException", "ProvisionedThroughputExceededException"],
+          "IntervalSeconds": 2, "MaxAttempts": 6, "BackoffRate": 2, "MaxDelaySeconds": 30, "JitterStrategy": "FULL"
+        },
+        { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }
+      ],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "SendErrorToDLQ" }],
+      "Next": "IsPlateReadable"
+    },
+    "IsPlateReadable": {
+      "Type": "Choice",
+      "Choices": [{ "Variable": "$.plateValid", "BooleanEquals": true, "Next": "ProcessEntryExit" }],
+      "Default": "SendUnreadableToDLQ"
+    },
+    "ProcessEntryExit": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${ProcessEntryExitArn}", "Payload.$": "$" },
+      "OutputPath": "$.Payload",
+      "TimeoutSeconds": 40,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.TooManyRequestsException", "Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"],
+          "IntervalSeconds": 2, "MaxAttempts": 6, "BackoffRate": 2, "MaxDelaySeconds": 30, "JitterStrategy": "FULL"
+        },
+        { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }
+      ],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "SendErrorToDLQ" }],
+      "End": true
+    },
+    "SendUnreadableToDLQ": {
+      "Comment": "Reading the same photo again gives the same answer, so there is no retry",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage",
+      "Parameters": {
+        "QueueUrl": "${DlqUrl}",
+        "MessageBody": {
+          "reason": "UNREADABLE",
+          "bucket.$": "$.bucket",
+          "key.$": "$.key",
+          "execution.$": "$$.Execution.Name"
+        }
+      },
+      "ResultPath": null,
+      "End": true
+    },
+    "SendErrorToDLQ": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage",
+      "Parameters": {
+        "QueueUrl": "${DlqUrl}",
+        "MessageBody": {
+          "reason.$": "$.error.Error",
+          "cause.$": "$.error.Cause",
+          "bucket.$": "$.bucket",
+          "key.$": "$.key",
+          "execution.$": "$$.Execution.Name"
+        }
+      },
+      "ResultPath": null,
+      "Next": "PipelineFailed"
+    },
+    "PipelineFailed": {
+      "Type": "Fail",
+      "ErrorPath": "$.error.Error",
+      "CausePath": "$.error.Cause"
+    }
+  }
+}

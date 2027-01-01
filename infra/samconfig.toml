@@ -1,0 +1,9 @@
+version = 1.0
+
+[default.deploy.parameters]
+stack_name = "smart-parking-v2"
+region = "us-east-1"
+s3_bucket = "smart-parking-24110118-use1"
+s3_prefix = "sam"
+confirm_changeset = true
+tags = "Project=smart-parking Owner=24110118 Environment=dev"
