@@ -1,6 +1,6 @@
 """Run infra/parking_pipeline.asl.json on Step Functions Local. No AWS account is used.
 
-Lambda and SQS answers come from mock.json. Start the emulator first, from the repo root:
+Lambda, SQS and S3 answers come from mock.json. Start the emulator first, from the repo root:
   docker run --rm -p 8083:8083 -v "<repo>/tests/stepfunctions:/m" -e SFN_MOCK_CONFIG=/m/mock.json amazon/aws-stepfunctions-local
 Then: uv run python tests/stepfunctions/run_local.py
 """
@@ -21,11 +21,11 @@ VALUES = {
 }
 # scenario: (final status, last working state, failed attempts)
 EXPECTED = {
-    "happy": ("SUCCEEDED", "ProcessEntryExit", 0),
-    "unreadable": ("SUCCEEDED", "SendUnreadableToDLQ", 0),
-    "crash": ("FAILED", "SendErrorToDLQ", 3),
-    "recover": ("SUCCEEDED", "ProcessEntryExit", 2),
-    "throttle": ("SUCCEEDED", "ProcessEntryExit", 1),
+    "happy": ("SUCCEEDED", "SaveResult", 0),
+    "unreadable": ("SUCCEEDED", "SaveUnreadable", 0),
+    "crash": ("FAILED", "SaveFailed", 3),
+    "recover": ("SUCCEEDED", "SaveResult", 2),
+    "throttle": ("SUCCEEDED", "SaveResult", 1),
 }
 
 sfn = boto3.client(

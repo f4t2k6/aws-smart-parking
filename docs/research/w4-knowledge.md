@@ -8,9 +8,9 @@
 |2|Bucket chỉ nhận HTTPS|Xong|
 |3|SAM template: Step Functions, retry có giới hạn, SQS DLQ|Xong, đã chạy trên AWS một lượt vào và ra|
 |4|CloudWatch dashboard + cảnh báo SNS|Chưa làm|
-|5|Athena thống kê theo giờ|Chưa làm|
-|6|Trang web tĩnh trên S3|Xong giao diện với dữ liệu giả, chưa đưa lên S3|
-|7|Dựng lại hệ thống trên tài khoản AWS cá nhân|Xong phần đã có ở Learner Lab, 19 tài nguyên|
+|5|Athena thống kê theo giờ|Đã viết, chưa bật được vì AWS từ chối Glue trên tài khoản mới. Tạm đếm từ file trong `events/`|
+|6|Trang web tĩnh trên S3|Xong, đã chạy một lượt vào và ra trên web|
+|7|Dựng lại hệ thống trên tài khoản AWS cá nhân|Xong phần đã có ở Learner Lab, 19 tài nguyên. Sau bước 6 là 26|
 
 Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả state machine và DLQ.
 
@@ -82,6 +82,7 @@ Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả
 * Lỗi quá tải: retry tối đa 6 lần, thời gian chờ tăng dần. Jitter làm thời gian chờ ngẫu nhiên để các ảnh không thử lại cùng lúc
 * Lỗi khác: retry tối đa 2 lần. Hết lượt thì gửi vào `recognition-dlq`
 * Không đọc được biển số: không retry vì cùng một ảnh cho cùng kết quả, gửi thẳng vào DLQ
+* Bước cuối ghi kết quả vào `results/<tên ảnh>.json`, kể cả khi không đọc được biển số hoặc xử lý lỗi. Step Functions gọi thẳng S3 nên không cần thêm Lambda
 
 **Kiểm tra**
 
@@ -92,8 +93,37 @@ Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả
 * `web/` là HTML/CSS/JavaScript thuần, không cần build nên đưa thẳng lên S3 được
 * `API_BASE` trong `config.js` để trống thì dùng dữ liệu giả, điền URL thì gọi API thật
 * Ảnh được trình duyệt gửi thẳng lên S3 bằng presigned URL, nên bucket cần CORS cho phép `PUT`
-* Trang còn cần 3 route chưa có: `GET /result`, `GET /sessions`, `GET /stats`
-* `tests/web/check_web.mjs` mở trang bằng Playwright và chạy 29 kiểm tra
+* `tests/web/check_web.mjs` mở trang bằng Playwright và chạy 31 kiểm tra
+
+**Lambda `query-api`** (`src/lambdas/query_api/app.py`)
+
+|Route|Nguồn dữ liệu|Kết quả|
+|-|-|-|
+|`GET /result`|`results/` trên S3|Kết quả của ảnh vừa gửi, hoặc `PENDING` nếu chưa xử lý xong|
+|`GET /sessions`|DynamoDB|50 phiên mới nhất, 3 ký tự cuối của biển số được che|
+|`GET /stats`|`events/` trên S3 và DynamoDB|Lượt vào, lượt ra, doanh thu theo giờ và số xe trong bãi|
+
+* Pipeline chạy bất đồng bộ nên `POST /upload-url` không trả được kết quả nhận diện. Trang web hỏi lại `GET /result` nhiều lần đến khi có kết quả
+
+**Mã truy cập**
+
+* Mỗi request gửi mã trong header `x-access-code`. Sai hoặc thiếu thì Lambda trả `401`, nên không xin được link upload và không tốn phí Rekognition
+* So sánh bằng `hmac.compare_digest`: thời gian so sánh không phụ thuộc số ký tự đúng, nên không đoán dần mã được qua thời gian phản hồi
+* Mã nằm trong tham số `NoEcho` của template, không nằm trong repo
+* Giới hạn: mọi người dùng chung một mã, và request sai mã vẫn chiếm throttling của API
+
+**Đưa lên S3** (`scripts/deploy_web.py`)
+
+* Web nằm ở bucket riêng cho phép đọc công khai. Bucket chứa ảnh xe vẫn chặn truy cập công khai
+* Dùng endpoint `https://<bucket>.s3.<region>.amazonaws.com/index.html` vì website endpoint của S3 chỉ có HTTP
+* Script tạo `config.js` có URL của API lúc upload, nên URL không nằm trong repo. Ai mở trang vẫn xem được URL này
+
+**Thống kê khi chưa có Athena**
+
+* Lệnh tạo Glue database trả về `AccessDeniedException` với nội dung trống, cả từ CloudFormation lẫn AWS CLI. Nhiều khả năng AWS chưa mở Glue cho tài khoản mới, đã gửi support case ngày 02/01
+* CloudFormation tự hoàn tác cả lần deploy khi một tài nguyên lỗi, hệ thống đang chạy không bị ảnh hưởng
+* Tham số `UseAthena=false` bỏ qua Glue và Athena. `query-api` đọc từng file của ngày cần xem trong `events/`, mỗi file một request, nên chỉ hợp khi ít xe
+* Khi dùng được Glue thì deploy lại với `UseAthena=true`
 
 ### 6. Chi phí v1 và v2
 
@@ -103,12 +133,13 @@ Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả
 |-|-|-|
 |Rekognition|$1.000|$1.000|
 |`plate-detect` warm: 2 GB × 0,376 giây|$0.013|$0.013|
-|Điều phối|$0.021: 0,25 GB × khoảng 5 giây|$0.125: 5 state transition|
-|Tổng|$1.03|$1.14|
+|Điều phối|$0.021: 0,25 GB × khoảng 5 giây|$0.150: 6 state transition|
+|Ghi kết quả vào S3|không có|$0.005|
+|Tổng|$1.03|$1.17|
 
-* Đơn giá: Lambda $0.0000166667 mỗi GB-giây, Step Functions Standard $0.000025 mỗi state transition, Rekognition $0.001 mỗi ảnh
+* Đơn giá: Lambda $0.0000166667 mỗi GB-giây, Step Functions Standard $0.000025 mỗi state transition, Rekognition $0.001 mỗi ảnh, S3 `PUT` $0.005 cho 1.000 request
 * 5 giây là thời gian đo từ phía client ở tuần 3, nên chi phí điều phối của v1 chỉ là ước tính
-* v2 đắt hơn khoảng 10%, đổi lại có retry, DLQ và lịch sử từng bước
+* v2 đắt hơn khoảng 13%, đổi lại có retry, DLQ và lịch sử từng bước
 
 ### 7. Tài khoản AWS cá nhân (gói Free)
 
@@ -139,7 +170,7 @@ Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả
 |03|Bucket policy chỉ nhận HTTPS|
 |04|Cùng một lệnh: HTTP bị từ chối, HTTPS chạy được|
 |05|Kết quả test 5 tình huống trên Step Functions Local|
-|06|Kết quả 29 kiểm tra trang web|
+|06|Kết quả 31 kiểm tra trang web|
 |07, 08|Giao diện web trên máy tính và điện thoại, dữ liệu giả|
 |09|Gói Free của tài khoản cá nhân: còn $100 credit, hết hạn 02/07/2027|
 |10|Quota của tài khoản cá nhân|
@@ -147,3 +178,4 @@ Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả
 |12|19 tài nguyên của stack `smart-parking`, đã che ID của API|
 |13|Sơ đồ một lần chạy `parking-pipeline` thành công|
 |14|Kết quả lượt vào và ra đầu tiên|
+|15|Trang web trên S3 sau một lượt vào và ra, đã che biển số|

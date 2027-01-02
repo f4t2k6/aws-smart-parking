@@ -1,4 +1,5 @@
 # Libraries
+import hmac
 import json
 import os
 import uuid
@@ -8,6 +9,7 @@ import boto3
 from botocore.config import Config
 
 # ENV params - use .env instead of hard-coding
+ACCESS_CODE = os.environ["ACCESS_CODE"]
 BUCKET = os.environ["BUCKET_NAME"]
 PREFIX = os.environ.get("UPLOAD_PREFIX", "raw-images/")
 EXPIRES = int(os.environ.get("URL_EXPIRES", "300"))
@@ -32,6 +34,11 @@ def _response(status, body):
 
 
 def lambda_handler(event, context):
+    # Only callers with the access code may upload, every photo costs money
+    sent = (event.get("headers") or {}).get("x-access-code", "")
+    if not hmac.compare_digest(sent.encode(), ACCESS_CODE.encode()):
+        return _response(401, {"error": "Wrong or missing access code"})
+
     try:
         body = json.loads(event.get("body") or "{}")
     except json.JSONDecodeError:

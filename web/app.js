@@ -29,6 +29,7 @@ function element(tag, text, className) {
 }
 
 function errorMessage(error) {
+  if (error.status === 401) return "Mã truy cập không đúng.";
   if (error.status === 429 || error.status === 503) return "Hệ thống đang nhận quá nhiều yêu cầu. Chờ vài giây rồi thử lại.";
   if (error.status) return `Máy chủ báo lỗi (mã ${error.status}). Thử lại sau.`;
   return "Không kết nối được. Kiểm tra mạng rồi thử lại.";
@@ -337,5 +338,28 @@ $("status").addEventListener("change", showSessions);
 $("refresh").addEventListener("click", () => { loadSessions(); loadStats(); });
 new ResizeObserver(drawChart).observe($("chart"));
 
-loadSessions();
-loadStats();
+// The real API needs an access code. The page stays hidden until one is entered.
+function askForCode(message) {
+  $("main").hidden = true;
+  $("access-form").hidden = false;
+  $("access-error").textContent = message;
+  $("access-code").value = "";
+  $("access-code").focus();
+}
+
+function showPage() {
+  $("access-form").hidden = true;
+  $("main").hidden = false;
+  loadSessions();
+  loadStats();
+}
+
+$("access-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  accessCode.set($("access-code").value.trim());
+  showPage();
+});
+window.addEventListener("access-denied", () => askForCode("Mã truy cập không đúng. Nhập lại."));
+
+if (isMock || accessCode.get()) showPage();
+else askForCode("");

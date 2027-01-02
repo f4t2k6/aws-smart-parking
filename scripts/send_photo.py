@@ -15,6 +15,7 @@ API_NAME = "smart-parking-api"
 REGION = boto3.Session().region_name  # from the AWS CLI configuration
 BUCKET = f"smart-parking-24110118-{REGION}"
 WAIT_SECONDS = 90
+SHOWN = ("action", "plate", "entryTime", "eventTime", "durationMinutes", "fee")
 TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
 
 
@@ -26,11 +27,19 @@ def api_endpoint():
     sys.exit(f"API {API_NAME} not found")
 
 
+def access_code():
+    """Read the code from the Lambda configuration, so it is not stored in a file here."""
+    settings = boto3.client("lambda", region_name=REGION).get_function_configuration(
+        FunctionName="get-upload-url")
+    return settings["Environment"]["Variables"]["ACCESS_CODE"]
+
+
 def upload(direction, photo):
     content_type = TYPES[photo.suffix.lower()]
     body = json.dumps({"direction": direction, "contentType": content_type}).encode()
     request = Request(f"{api_endpoint()}/upload-url", data=body,
-                      headers={"Content-Type": "application/json"}, method="POST")
+                      headers={"Content-Type": "application/json", "x-access-code": access_code()},
+                      method="POST")
     with urlopen(request) as response:
         answer = json.load(response)
     with urlopen(Request(answer["uploadUrl"], data=photo.read_bytes(),
@@ -39,20 +48,17 @@ def upload(direction, photo):
     return answer["key"]
 
 
-def wait_for_event(key):
-    """raw-images/in/2026/12/26/080000-ab.jpg -> events/dt=2026-12-26/080000-ab.json"""
+def wait_for_result(key):
+    """The state machine writes results/<photo key>.json, also when the plate is unreadable."""
     s3 = boto3.client("s3", region_name=REGION)
-    *_, year, month, day, name = key.split("/")
-    event_key = f"events/dt={year}-{month}-{day}/{Path(name).stem}.json"
     start = time.time()
     while time.time() - start < WAIT_SECONDS:
         try:
-            body = s3.get_object(Bucket=BUCKET, Key=event_key)["Body"].read()
+            body = s3.get_object(Bucket=BUCKET, Key=f"results/{key}.json")["Body"].read()
             return json.loads(body), time.time() - start
         except s3.exceptions.NoSuchKey:
             time.sleep(1)
-    sys.exit("No event after 90 s: the plate was unreadable, the vehicle was already "
-             "inside / not inside, or a function failed. Check the parking-pipeline executions.")
+    sys.exit("No result after 90 s. Check the parking-pipeline executions.")
 
 
 if __name__ == "__main__":
@@ -60,6 +66,8 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     image_key = upload(sys.argv[1], Path(sys.argv[2]))
     print("Uploaded:", image_key)
-    event, seconds = wait_for_event(image_key)
-    event["plate"] = event["plate"][:-3] + "***"  # safe to screenshot
-    print(f"Result after {seconds:.0f} s:", json.dumps(event, indent=2))
+    result, seconds = wait_for_result(image_key)
+    shown = {name: result[name] for name in SHOWN if result.get(name) is not None}
+    if "plate" in shown:
+        shown["plate"] = shown["plate"][:-3] + "***"  # safe to screenshot
+    print(f"Result after {seconds:.0f} s:", json.dumps(shown, indent=2))

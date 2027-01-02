@@ -1,12 +1,25 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Smart parking - the whole system in one stack (upload API, pipeline v2, storage)
+Description: Smart parking - the whole system in one stack (API, pipeline v2, statistics, web page, storage)
 
 Parameters:
+  AccessCode:
+    Type: String
+    NoEcho: true
+    MinLength: 12
+    AllowedPattern: "[A-Za-z0-9]+"
+    Description: Callers of the API must send this in the header x-access-code
   BucketPrefix:
     Type: String
     Default: smart-parking-24110118
     Description: The bucket is named <prefix>-<region>. S3 names are global.
+  UseAthena:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      false while AWS Glue is blocked on a new account. The statistics are then
+      counted from the files in events/ without Athena.
   PlateDetectTag:
     Type: String
     Default: v2
@@ -21,10 +34,11 @@ Parameters:
     Default: "false"
     AllowedValues: ["true", "false"]
     Description: >-
-      Cap each function (2 + 2 + 2 + 1 = 7). Needs an account quota of at least 17,
+      Cap each function (2 + 2 + 2 + 1 + 1 = 8). Needs an account quota of at least 17,
       because AWS always keeps 10 unreserved. Use true on Learner Lab.
 
 Conditions:
+  WithAthena: !Equals [!Ref UseAthena, "true"]
   CreateRoles: !Equals [!Ref UseLabRole, "false"]
   CapFunctions: !Equals [!Ref ReserveConcurrency, "true"]
 
@@ -85,6 +99,79 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
         RecoveryPeriodInDays: 35
+
+  # ---------- Web page: public files only, no data ----------
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub ${BucketPrefix}-web-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: false
+        RestrictPublicBuckets: false
+      WebsiteConfiguration: { IndexDocument: index.html }
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Sid: PublicRead, Effect: Allow, Principal: "*", Action: s3:GetObject, Resource: !Sub "${WebBucket.Arn}/*" }
+
+  # ---------- Statistics: Athena reads the JSON files in events/ ----------
+  StatsDatabase:
+    Type: AWS::Glue::Database
+    Condition: WithAthena
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput: { Name: smart_parking }
+
+  EventsTable:
+    Type: AWS::Glue::Table
+    Condition: WithAthena
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref StatsDatabase
+      TableInput:
+        Name: events
+        TableType: EXTERNAL_TABLE
+        # Partition projection: Athena works out the folder from the date, no crawler needed.
+        # NOW is UTC, so +1 day keeps "today" in Vietnam inside the range after midnight.
+        Parameters:
+          classification: json
+          projection.enabled: "true"
+          projection.dt.type: date
+          projection.dt.format: yyyy-MM-dd
+          projection.dt.range: 2026-12-01,NOW+1DAYS
+          storage.location.template: !Sub "s3://${ParkingBucket}/events/dt=${!dt}/"
+        PartitionKeys:
+          - { Name: dt, Type: string }
+        StorageDescriptor:
+          Location: !Sub s3://${ParkingBucket}/events/
+          InputFormat: org.apache.hadoop.mapred.TextInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat
+          SerdeInfo: { SerializationLibrary: org.openx.data.jsonserde.JsonSerDe }
+          Columns:
+            - { Name: eventtime, Type: string }
+            - { Name: hour, Type: int }
+            - { Name: eventtype, Type: string }
+            - { Name: plate, Type: string }
+            - { Name: durationminutes, Type: int }
+            - { Name: fee, Type: int }
+
+  StatsWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Condition: WithAthena
+    Properties:
+      Name: smart-parking
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        BytesScannedCutoffPerQuery: 104857600 # 100 MB, a query that reads more is stopped
+        ResultConfiguration: { OutputLocation: !Sub "s3://${ParkingBucket}/athena-results/" }
 
   # ---------- IAM: one role per function, only what its code calls ----------
   GetUploadUrlRole:
@@ -173,6 +260,42 @@ Resources:
             Statement:
               - { Effect: Allow, Action: lambda:InvokeFunction, Resource: [!GetAtt PlateDetect.Arn, !GetAtt ReadText.Arn, !GetAtt ProcessEntryExit.Arn] }
               - { Effect: Allow, Action: sqs:SendMessage, Resource: !GetAtt RecognitionDlq.Arn }
+              - { Effect: Allow, Action: s3:PutObject, Resource: !Sub "${ParkingBucket.Arn}/results/*" }
+
+  QueryApiRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Action: sts:AssumeRole, Principal: { Service: lambda.amazonaws.com } }
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: dynamodb:Scan, Resource: !GetAtt ParkingSessions.Arn }
+              - { Effect: Allow, Action: s3:GetObject, Resource: [!Sub "${ParkingBucket.Arn}/results/*", !Sub "${ParkingBucket.Arn}/events/*"] }
+              - { Effect: Allow, Action: [s3:GetObject, s3:PutObject, s3:AbortMultipartUpload], Resource: !Sub "${ParkingBucket.Arn}/athena-results/*" }
+              # ListBucket also makes S3 answer "no such key" instead of "access denied"
+              - { Effect: Allow, Action: [s3:ListBucket, s3:GetBucketLocation], Resource: !GetAtt ParkingBucket.Arn }
+        - !If
+          - WithAthena
+          - PolicyName: athena
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - { Effect: Allow, Action: [athena:StartQueryExecution, athena:GetQueryExecution, athena:GetQueryResults], Resource: !Sub "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${StatsWorkGroup}" }
+                - Effect: Allow
+                  Action: [glue:GetDatabase, glue:GetTable, glue:GetPartitions]
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog
+                    - !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${StatsDatabase}
+                    - !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${StatsDatabase}/${EventsTable}
+          - !Ref AWS::NoValue
 
   StartPipelineRole:
     Type: AWS::IAM::Role
@@ -189,15 +312,15 @@ Resources:
             Statement:
               - { Effect: Allow, Action: states:StartExecution, Resource: !Ref ParkingPipeline }
 
-  # ---------- Upload API ----------
+  # ---------- API ----------
   UploadApi:
     Type: AWS::Serverless::HttpApi
     Properties:
       Name: smart-parking-api
       CorsConfiguration:
         AllowOrigins: ["*"]
-        AllowMethods: [POST, OPTIONS]
-        AllowHeaders: [content-type]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type, x-access-code]
       DefaultRouteSettings:
         ThrottlingBurstLimit: 2
         ThrottlingRateLimit: 5
@@ -215,6 +338,7 @@ Resources:
       ReservedConcurrentExecutions: !If [CapFunctions, 2, !Ref AWS::NoValue]
       Environment:
         Variables:
+          ACCESS_CODE: !Ref AccessCode
           BUCKET_NAME: !Ref ParkingBucket
           UPLOAD_PREFIX: raw-images/
           URL_EXPIRES: "300"
@@ -222,6 +346,35 @@ Resources:
         UploadUrl:
           Type: HttpApi
           Properties: { ApiId: !Ref UploadApi, Path: /upload-url, Method: POST }
+
+  QueryApi:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: query-api
+      Role: !If [CreateRoles, !GetAtt QueryApiRole.Arn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole"]
+      Runtime: python3.14
+      Handler: app.lambda_handler
+      CodeUri: ../../src/lambdas/query_api
+      MemorySize: 256
+      Timeout: 29
+      ReservedConcurrentExecutions: !If [CapFunctions, 1, !Ref AWS::NoValue]
+      Environment:
+        Variables:
+          ACCESS_CODE: !Ref AccessCode
+          BUCKET_NAME: !Ref ParkingBucket
+          TABLE_NAME: !Ref ParkingSessions
+          GLUE_DATABASE: !If [WithAthena, !Ref StatsDatabase, ""]
+          ATHENA_WORKGROUP: !If [WithAthena, !Ref StatsWorkGroup, ""]
+      Events:
+        Result:
+          Type: HttpApi
+          Properties: { ApiId: !Ref UploadApi, Path: /result, Method: GET }
+        Sessions:
+          Type: HttpApi
+          Properties: { ApiId: !Ref UploadApi, Path: /sessions, Method: GET }
+        Stats:
+          Type: HttpApi
+          Properties: { ApiId: !Ref UploadApi, Path: /stats, Method: GET }
 
   # ---------- Pipeline workers ----------
   PlateDetect:
@@ -314,6 +467,8 @@ Outputs:
     Value: !GetAtt UploadApi.ApiEndpoint
   Bucket:
     Value: !Ref ParkingBucket
+  WebUrl:
+    Value: !Sub https://${WebBucket.RegionalDomainName}/index.html
   StateMachineArn:
     Value: !Ref ParkingPipeline
   DlqUrl:

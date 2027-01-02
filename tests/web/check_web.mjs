@@ -34,7 +34,7 @@ const jpg = {
     return s;
   })(),
 };
-async function open(vp = { width: 1280, height: 900 }, init) {
+async function open(vp = { width: 1280, height: 900 }, init, login) {
   const c = await b.newContext({ viewport: vp, timezoneId: "Asia/Ho_Chi_Minh" });
   const p = await c.newPage();
   p.errs = [];
@@ -42,6 +42,7 @@ async function open(vp = { width: 1280, height: 900 }, init) {
   p.on("pageerror", (e) => p.errs.push(String(e)));
   if (init) await init(p);
   await p.goto("http://127.0.0.1:8099/");
+  if (login) await login(p);
   await p.waitForFunction(
     () => document.querySelector("#kpi-inside").textContent !== "-" || document.querySelector("#stats-message.error"),
   );
@@ -163,10 +164,11 @@ await Promise.all([
       });
       await p.route("http://api.test/**", (r) => {
         const u = new URL(r.request().url());
-        const h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+        const h = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type,x-access-code" };
         const j = (o, s = 200) =>
           r.fulfill({ status: s, headers: h, contentType: "application/json", body: JSON.stringify(o) });
         if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: h });
+        if (r.request().headers()["x-access-code"] !== "right") return j({}, 401);
         if (u.pathname === "/upload-url") {
           calls.push(r.request().postData());
           return j({ uploadUrl: "http://s3.test/k", key: "raw-images/in/a b.jpg" });
@@ -190,6 +192,15 @@ await Promise.all([
         if (u.pathname === "/sessions") return j({ items: [] });
         return j({}, 500);
       });
+    }, async (p) => {
+      ok(!(await p.isVisible("#main")) && (await p.isVisible("#access-form")), "real mode asks for the access code first");
+      await p.fill("#access-code", "wrong");
+      await p.keyboard.press("Enter");
+      await p.waitForFunction(() => /không đúng/.test(document.querySelector("#access-error").textContent));
+      ok(!(await p.isVisible("#main")), "wrong code keeps the page hidden");
+      await p.fill("#access-code", "right");
+      await p.keyboard.press("Enter");
+      await p.waitForSelector("#main", { state: "visible" });
     });
     ok(
       !(await p.isVisible("#mock-banner")) && !(await p.isVisible("#mock-options")),

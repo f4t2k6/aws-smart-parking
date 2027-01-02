@@ -53,6 +53,21 @@
         { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }
       ],
       "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "SendErrorToDLQ" }],
+      "Next": "SaveResult"
+    },
+    "SaveResult": {
+      "Comment": "The web page reads this file to show the result of a photo",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:s3:putObject",
+      "Parameters": {
+        "Bucket.$": "$.bucket",
+        "Key.$": "States.Format('results/{}.json', $.key)",
+        "ContentType": "application/json",
+        "Body.$": "$"
+      },
+      "ResultPath": null,
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "SendErrorToDLQ" }],
       "End": true
     },
     "SendUnreadableToDLQ": {
@@ -69,6 +84,20 @@
         }
       },
       "ResultPath": null,
+      "Next": "SaveUnreadable"
+    },
+    "SaveUnreadable": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:s3:putObject",
+      "Parameters": {
+        "Bucket.$": "$.bucket",
+        "Key.$": "States.Format('results/{}.json', $.key)",
+        "ContentType": "application/json",
+        "Body": { "action": "UNREADABLE" }
+      },
+      "ResultPath": null,
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "SendErrorToDLQ" }],
       "End": true
     },
     "SendErrorToDLQ": {
@@ -85,6 +114,20 @@
         }
       },
       "ResultPath": null,
+      "Next": "SaveFailed"
+    },
+    "SaveFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:s3:putObject",
+      "Parameters": {
+        "Bucket.$": "$.bucket",
+        "Key.$": "States.Format('results/{}.json', $.key)",
+        "ContentType": "application/json",
+        "Body": { "action": "FAILED" }
+      },
+      "ResultPath": null,
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": null, "Next": "PipelineFailed" }],
       "Next": "PipelineFailed"
     },
     "PipelineFailed": {

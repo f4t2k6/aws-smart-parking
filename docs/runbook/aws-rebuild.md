@@ -84,11 +84,17 @@ Cài SAM CLI nếu chưa có: `uv tool install --python 3.13 aws-sam-cli`
 ```
 cd infra\full-stack
 sam validate --lint
-sam deploy --image-repository <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/plate-detect
+for /f %i in ('python -c "import secrets; print(secrets.token_hex(8))"') do set CODE=%i
+sam deploy --image-repository <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/plate-detect --parameter-overrides AccessCode=%CODE%
 cd ..\..
 ```
 
-- SAM liệt kê **19 resource**, tất cả đều là `+ Add`, trong đó có 6 dòng `AWS::IAM::Role`. Đúng thì gõ `y`
+- SAM liệt kê **26 resource**, tất cả đều là `+ Add`, trong đó có 7 dòng `AWS::IAM::Role`. Đúng thì gõ `y`
+- Mặc định `UseAthena=false`: chưa tạo Glue và Athena, thống kê theo giờ được đếm trực tiếp từ các file trong `events/`. Lý do: ngày 02/01/2027 tài khoản mới bị Glue từ chối (`AccessDeniedException` khi tạo database), làm cả lần deploy bị hoàn tác
+- Khi lệnh tạo Glue database chạy được, deploy lại với `--parameter-overrides UseAthena=true` để thêm 3 resource (Glue database, Glue table, Athena workgroup), tổng cộng 29
+- `AccessCode` là mã truy cập mà trang web và `send_photo.py` phải gửi kèm. Các lần deploy sau không cần truyền lại, SAM giữ giá trị cũ
+- Xem lại mã: `aws lambda get-function-configuration --function-name get-upload-url --query Environment.Variables.ACCESS_CODE`
+- Đưa trang web lên S3: `uv run python scripts\deploy_web.py`
 - SAM tự tạo thêm một bucket `aws-sam-cli-managed-default-...` để chứa file triển khai. Nhớ xoá bucket này lúc dọn tài nguyên
 
 Nếu lỗi:
@@ -130,7 +136,7 @@ aws events disable-rule --name parking-photo-uploaded
 ### A6. Nếu dùng lại Learner Lab
 
 - Region `us-east-1`. Lấy credentials trong AWS Details rồi chạy `uv run python scripts\update_credentials.py` (lỗi `NoSuchBucket` khi chưa có bucket là bình thường)
-- Lab cho tối đa 10 Lambda chạy cùng lúc, vượt có thể bị khoá tài khoản và xoá hết resource. Lab không cho tạo IAM role. Vì vậy thêm vào lệnh deploy: `--parameter-overrides UseLabRole=true ReserveConcurrency=true`. Khi đó SAM liệt kê 13 resource và không có `AWS::IAM::Role`
+- Lab cho tối đa 10 Lambda chạy cùng lúc, vượt có thể bị khoá tài khoản và xoá hết resource. Lab không cho tạo IAM role. Vì vậy thêm vào lệnh deploy: `--parameter-overrides UseLabRole=true ReserveConcurrency=true`. Khi đó SAM liệt kê 22 resource và không có `AWS::IAM::Role`
 - `LabRole` phải cho phép `lambda`, `states` và `events`. Kiểm tra trước khi deploy:
 
 ```

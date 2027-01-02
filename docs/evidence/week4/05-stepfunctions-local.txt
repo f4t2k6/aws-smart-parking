@@ -1,6 +1,6 @@
-PASS happy SUCCEEDED failed_attempts=0 DetectPlate > ReadText > IsPlateReadable > ProcessEntryExit
-PASS unreadable SUCCEEDED failed_attempts=0 DetectPlate > ReadText > IsPlateReadable > SendUnreadableToDLQ
-PASS crash FAILED failed_attempts=3 DetectPlate > SendErrorToDLQ > PipelineFailed
-PASS recover SUCCEEDED failed_attempts=2 DetectPlate > ReadText > IsPlateReadable > ProcessEntryExit
-PASS throttle SUCCEEDED failed_attempts=1 DetectPlate > ReadText > IsPlateReadable > ProcessEntryExit
+PASS happy SUCCEEDED failed_attempts=0 DetectPlate > ReadText > IsPlateReadable > ProcessEntryExit > SaveResult
+PASS unreadable SUCCEEDED failed_attempts=0 DetectPlate > ReadText > IsPlateReadable > SendUnreadableToDLQ > SaveUnreadable
+PASS crash FAILED failed_attempts=3 DetectPlate > SendErrorToDLQ > SaveFailed > PipelineFailed
+PASS recover SUCCEEDED failed_attempts=2 DetectPlate > ReadText > IsPlateReadable > ProcessEntryExit > SaveResult
+PASS throttle SUCCEEDED failed_attempts=1 DetectPlate > ReadText > IsPlateReadable > ProcessEntryExit > SaveResult
 5/5 passed

@@ -1,3 +1,3 @@
-// Empty = run with sample data. On AWS, put the API Gateway URL here,
-// for example "https://abc123.execute-api.us-east-1.amazonaws.com".
+// Empty = run with sample data. On AWS, scripts/deploy_web.py replaces this file
+// with one that has the API Gateway URL.
 window.API_BASE = "";

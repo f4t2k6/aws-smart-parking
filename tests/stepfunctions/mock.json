@@ -5,26 +5,31 @@
         "happy": {
           "DetectPlate": "detOk",
           "ReadText": "readOk",
-          "ProcessEntryExit": "procOk"
+          "ProcessEntryExit": "procOk",
+          "SaveResult": "s3Ok"
         },
         "unreadable": {
           "DetectPlate": "detOk",
           "ReadText": "readBad",
-          "SendUnreadableToDLQ": "sqsErr"
+          "SendUnreadableToDLQ": "sqsErr",
+          "SaveUnreadable": "s3Ok"
         },
         "crash": {
           "DetectPlate": "detCrash",
-          "SendErrorToDLQ": "sqsErr"
+          "SendErrorToDLQ": "sqsErr",
+          "SaveFailed": "s3Ok"
         },
         "recover": {
           "DetectPlate": "detRecover",
           "ReadText": "readOk",
-          "ProcessEntryExit": "procOk"
+          "ProcessEntryExit": "procOk",
+          "SaveResult": "s3Ok"
         },
         "throttle": {
           "DetectPlate": "detThrottle",
           "ReadText": "readOk",
-          "ProcessEntryExit": "procOk"
+          "ProcessEntryExit": "procOk",
+          "SaveResult": "s3Ok"
         }
       }
     }
@@ -157,6 +162,13 @@
       "0": {
         "Return": {
           "MessageId": "1"
+        }
+      }
+    },
+    "s3Ok": {
+      "0": {
+        "Return": {
+          "ETag": "x"
         }
       }
     }

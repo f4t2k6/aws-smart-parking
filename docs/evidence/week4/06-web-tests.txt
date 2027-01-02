@@ -1,16 +1,18 @@
+PASS real mode asks for the access code first
+PASS wrong code keeps the page hidden
 PASS real mode hides sample-data controls
 PASS stats error shown
 PASS empty list message
 PASS no horizontal scroll at 375 (0)
-PASS submit without photo -> inline error
 PASS touch targets >=44px 
-PASS wrong type rejected
+PASS submit without photo -> inline error
 tab order: skip-link > Gửi ảnh > Thống kê > Phiên gửi xe > direction > photo > scenario > submit > stats-date > stats-date > stats-date > stats-date > [object Object] > [object Object]
 PASS keyboard reaches upload
+PASS wrong type rejected
 PASS no horizontal scroll at 768 (0)
 PASS no horizontal scroll at 1024 (0)
-PASS no horizontal scroll at 1440 (0)
 PASS too large rejected
+PASS no horizontal scroll at 1440 (0)
 PASS preview shown
 PASS button locked while working
 PASS real API flow, 429 retried, HTML not executed

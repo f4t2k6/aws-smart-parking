@@ -11,8 +11,18 @@ class ApiError extends Error {
   }
 }
 
-async function getJson(path, options) {
-  const response = await fetch(window.API_BASE + path, options);
+// Kept for this browser tab only
+const accessCode = {
+  get: () => sessionStorage.getItem("access-code") || "",
+  set: (code) => sessionStorage.setItem("access-code", code),
+};
+
+async function getJson(path, options = {}) {
+  const response = await fetch(window.API_BASE + path, {
+    ...options,
+    headers: { ...options.headers, "x-access-code": accessCode.get() },
+  });
+  if (response.status === 401) window.dispatchEvent(new Event("access-denied"));
   if (!response.ok) throw new ApiError(response.status);
   return response.json();
 }

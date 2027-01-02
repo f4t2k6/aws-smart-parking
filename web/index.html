@@ -26,6 +26,17 @@
     Đang chạy với <strong>dữ liệu giả</strong>, chưa kết nối AWS.
   </p>
 
+  <form id="access-form" class="card access" hidden>
+    <h2>Nhập mã truy cập</h2>
+    <p>Trang này chỉ dành cho nhân viên bãi xe.</p>
+    <div class="field">
+      <label for="access-code">Mã truy cập</label>
+      <input id="access-code" type="password" autocomplete="current-password" required aria-describedby="access-error">
+      <p id="access-error" class="error-text" role="alert"></p>
+    </div>
+    <button class="button" type="submit">Tiếp tục</button>
+  </form>
+
   <main id="main">
     <div class="columns">
       <!-- 1. Gate camera -->
