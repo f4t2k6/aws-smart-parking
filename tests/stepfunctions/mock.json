@@ -1,0 +1,164 @@
+{
+  "StateMachines": {
+    "pp": {
+      "TestCases": {
+        "happy": {
+          "DetectPlate": "detOk",
+          "ReadText": "readOk",
+          "ProcessEntryExit": "procOk"
+        },
+        "unreadable": {
+          "DetectPlate": "detOk",
+          "ReadText": "readBad",
+          "SendUnreadableToDLQ": "sqsErr"
+        },
+        "crash": {
+          "DetectPlate": "detCrash",
+          "SendErrorToDLQ": "sqsErr"
+        },
+        "recover": {
+          "DetectPlate": "detRecover",
+          "ReadText": "readOk",
+          "ProcessEntryExit": "procOk"
+        },
+        "throttle": {
+          "DetectPlate": "detThrottle",
+          "ReadText": "readOk",
+          "ProcessEntryExit": "procOk"
+        }
+      }
+    }
+  },
+  "MockedResponses": {
+    "detOk": {
+      "0": {
+        "Return": {
+          "StatusCode": 200,
+          "Payload": {
+            "bucket": "b",
+            "key": "raw-images/in/2027/01/01/140000-x.jpg",
+            "direction": "in",
+            "cropKey": "c",
+            "detected": true,
+            "confidence": 0.8
+          }
+        }
+      }
+    },
+    "readOk": {
+      "0": {
+        "Return": {
+          "StatusCode": 200,
+          "Payload": {
+            "bucket": "b",
+            "key": "raw-images/in/2027/01/01/140000-x.jpg",
+            "direction": "in",
+            "cropKey": "c",
+            "detected": true,
+            "confidence": 0.8,
+            "plate": "59X123456",
+            "plateValid": true,
+            "ocrConfidence": 90,
+            "rawText": []
+          }
+        }
+      }
+    },
+    "readBad": {
+      "0": {
+        "Return": {
+          "StatusCode": 200,
+          "Payload": {
+            "bucket": "b",
+            "key": "raw-images/in/2027/01/01/140000-x.jpg",
+            "direction": "in",
+            "cropKey": "c",
+            "detected": true,
+            "confidence": 0.8,
+            "plate": null,
+            "plateValid": false,
+            "ocrConfidence": null,
+            "rawText": []
+          }
+        }
+      }
+    },
+    "procOk": {
+      "0": {
+        "Return": {
+          "StatusCode": 200,
+          "Payload": {
+            "bucket": "b",
+            "key": "raw-images/in/2027/01/01/140000-x.jpg",
+            "direction": "in",
+            "cropKey": "c",
+            "detected": true,
+            "confidence": 0.8,
+            "plate": "59X123456",
+            "plateValid": true,
+            "ocrConfidence": 90,
+            "rawText": [],
+            "action": "ENTRY"
+          }
+        }
+      }
+    },
+    "detCrash": {
+      "0-2": {
+        "Throw": {
+          "Error": "UnidentifiedImageError",
+          "Cause": "cannot identify image file"
+        }
+      }
+    },
+    "detRecover": {
+      "0-1": {
+        "Throw": {
+          "Error": "RuntimeError",
+          "Cause": "x"
+        }
+      },
+      "2": {
+        "Return": {
+          "StatusCode": 200,
+          "Payload": {
+            "bucket": "b",
+            "key": "raw-images/in/2027/01/01/140000-x.jpg",
+            "direction": "in",
+            "cropKey": "c",
+            "detected": true,
+            "confidence": 0.8
+          }
+        }
+      }
+    },
+    "detThrottle": {
+      "0": {
+        "Throw": {
+          "Error": "Lambda.TooManyRequestsException",
+          "Cause": "Rate"
+        }
+      },
+      "1": {
+        "Return": {
+          "StatusCode": 200,
+          "Payload": {
+            "bucket": "b",
+            "key": "raw-images/in/2027/01/01/140000-x.jpg",
+            "direction": "in",
+            "cropKey": "c",
+            "detected": true,
+            "confidence": 0.8
+          }
+        }
+      }
+    },
+    "sqsErr": {
+      "0": {
+        "Return": {
+          "MessageId": "1"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Parking - Quản lý bãi đỗ xe</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4ed8'/%3E%3Cpath d='M12 25V7h6a5.5 5.5 0 0 1 0 11h-6' fill='none' stroke='white' stroke-width='3.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Đến nội dung chính</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="logo" aria-hidden="true">P</span>
+      <h1>Smart Parking</h1>
+      <nav aria-label="Các phần của trang">
+        <a href="#upload">Gửi ảnh</a>
+        <a href="#overview">Thống kê</a>
+        <a href="#sessions">Phiên gửi xe</a>
+      </nav>
+    </div>
+  </header>
+
+  <p id="mock-banner" class="banner" hidden>
+    Đang chạy với <strong>dữ liệu giả</strong>, chưa kết nối AWS.
+  </p>
+
+  <main id="main">
+    <div class="columns">
+      <!-- 1. Gate camera -->
+      <section id="upload" class="card" aria-labelledby="upload-title">
+        <h2 id="upload-title">Gửi ảnh xe</h2>
+        <form id="upload-form" novalidate>
+          <fieldset class="segmented">
+            <legend>Hướng xe</legend>
+            <label><input type="radio" name="direction" value="in" checked><span>Xe vào</span></label>
+            <label><input type="radio" name="direction" value="out"><span>Xe ra</span></label>
+          </fieldset>
+
+          <div class="field">
+            <label id="drop-zone" class="drop-zone" for="photo">
+              <img id="preview" alt="" hidden>
+              <span id="drop-text">
+                <strong>Chọn ảnh biển số</strong>
+                <span>hoặc kéo ảnh vào đây. JPG, PNG, tối đa 10 MB</span>
+              </span>
+            </label>
+            <input id="photo" class="visually-hidden" type="file" accept="image/jpeg,image/png"
+                   aria-describedby="photo-error">
+            <p id="photo-error" class="error-text" role="alert"></p>
+          </div>
+
+          <div id="mock-options" class="field" hidden>
+            <label for="scenario">Tình huống thử (chỉ có ở dữ liệu giả)</label>
+            <select id="scenario">
+              <option value="ok">Đọc được biển số</option>
+              <option value="UNREADABLE">Không đọc được biển số</option>
+              <option value="ALREADY_INSIDE">Xe vào nhưng đã ở trong bãi</option>
+              <option value="NO_OPEN_SESSION">Xe ra nhưng chưa có lượt vào</option>
+              <option value="FAILED">Hệ thống xử lý lỗi</option>
+              <option value="network">Mất mạng khi upload</option>
+            </select>
+          </div>
+
+          <button id="submit" class="button" type="submit">Gửi ảnh</button>
+        </form>
+
+        <ol id="steps" class="steps" hidden>
+          <li data-step="link">Xin link upload</li>
+          <li data-step="upload">Upload ảnh</li>
+          <li data-step="detect">Nhận diện biển số</li>
+        </ol>
+        <div id="result" class="result" role="status" aria-live="polite"></div>
+      </section>
+
+      <!-- 2. Overview and hourly chart -->
+      <section id="overview" class="card" aria-labelledby="overview-title">
+        <div class="card-head">
+          <h2 id="overview-title">Thống kê theo ngày</h2>
+          <div class="inline-field">
+            <label for="stats-date">Ngày</label>
+            <input id="stats-date" type="date">
+          </div>
+        </div>
+        <dl class="kpis">
+          <div><dt>Trong bãi hiện tại</dt><dd id="kpi-inside">-</dd></div>
+          <div><dt>Lượt vào</dt><dd id="kpi-entries">-</dd></div>
+          <div><dt>Lượt ra</dt><dd id="kpi-exits">-</dd></div>
+          <div><dt>Doanh thu</dt><dd id="kpi-revenue">-</dd></div>
+        </dl>
+        <h3>Lượt xe theo giờ</h3>
+        <ul class="legend">
+          <li><span class="swatch swatch-in"></span>Lượt vào</li>
+          <li><span class="swatch swatch-out"></span>Lượt ra</li>
+        </ul>
+        <div id="chart" class="chart"></div>
+        <p id="stats-message" class="message" role="status"></p>
+        <details>
+          <summary>Xem dạng bảng</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Giờ</th><th class="num">Lượt vào</th><th class="num">Lượt ra</th></tr></thead>
+              <tbody id="stats-rows"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    </div>
+
+    <!-- 3. Sessions -->
+    <section id="sessions" class="card" aria-labelledby="sessions-title">
+      <div class="card-head">
+        <h2 id="sessions-title">Phiên gửi xe</h2>
+        <div class="filters">
+          <div class="inline-field">
+            <label for="search">Biển số</label>
+            <input id="search" type="search" autocomplete="off" placeholder="59X1">
+          </div>
+          <div class="inline-field">
+            <label for="status">Trạng thái</label>
+            <select id="status">
+              <option value="">Tất cả</option>
+              <option value="OPEN">Đang gửi</option>
+              <option value="CLOSED">Đã ra</option>
+            </select>
+          </div>
+          <button id="refresh" class="button button-secondary" type="button">Tải lại</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="sessions">
+          <thead>
+            <tr>
+              <th>Biển số</th><th>Giờ vào</th><th>Giờ ra</th>
+              <th class="num">Thời gian gửi</th><th class="num">Phí</th><th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody id="session-rows"></tbody>
+        </table>
+      </div>
+      <p id="sessions-message" class="message" role="status"></p>
+      <p class="note">3 ký tự cuối của biển số được che để bảo vệ thông tin cá nhân.</p>
+    </section>
+  </main>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

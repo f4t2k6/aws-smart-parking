@@ -2,6 +2,9 @@
 Send many requests to POST /upload-url at the same moment and count the status codes.
 Only upload links are created, no photo is uploaded.
 
+WARNING: do not run this on AWS Learner Lab. The Lab allows 10 concurrent Lambdas and may
+deactivate the account above that.
+
 Usage: python scripts/test_throttling.py [number of requests, default 60]
 """
 import json

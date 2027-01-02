@@ -1,0 +1,38 @@
+PASS real mode hides sample-data controls
+PASS stats error shown
+PASS empty list message
+PASS no horizontal scroll at 375 (0)
+PASS submit without photo -> inline error
+PASS touch targets >=44px 
+PASS wrong type rejected
+tab order: skip-link > Gửi ảnh > Thống kê > Phiên gửi xe > direction > photo > scenario > submit > stats-date > stats-date > stats-date > stats-date > [object Object] > [object Object]
+PASS keyboard reaches upload
+PASS no horizontal scroll at 768 (0)
+PASS no horizontal scroll at 1024 (0)
+PASS no horizontal scroll at 1440 (0)
+PASS too large rejected
+PASS preview shown
+PASS button locked while working
+PASS real API flow, 429 retried, HTML not executed
+[
+  '{"direction":"in","contentType":"image/jpeg"}',
+  'PUT image/jpeg',
+  'raw-images/in/a b.jpg',
+  'raw-images/in/a b.jpg',
+  'raw-images/in/a b.jpg'
+]
+PASS ENTRY result
+PASS new session in the table
+PASS EXIT shows fee
+PASS scenario UNREADABLE
+PASS scenario ALREADY_INSIDE
+PASS scenario NO_OPEN_SESSION
+PASS scenario FAILED
+PASS scenario network
+PASS search by full plate matches masked
+PASS empty search
+PASS status filter
+PASS list masks plates
+PASS tooltip on hover
+PASS no console errors 
+ALL PASS

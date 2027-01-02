@@ -6,10 +6,10 @@
 |-|-|-|
 |1|Throttling cho HTTP API|Xong|
 |2|Bucket chỉ nhận HTTPS|Xong|
-|3|SAM template: Step Functions, retry có giới hạn, SQS DLQ|Chưa làm|
+|3|SAM template: Step Functions, retry có giới hạn, SQS DLQ|Xong code, test giả lập 5/5, chưa deploy|
 |4|CloudWatch dashboard + cảnh báo SNS|Chưa làm|
 |5|Athena thống kê theo giờ|Chưa làm|
-|6|Trang web tĩnh trên S3|Chưa làm|
+|6|Trang web tĩnh trên S3|Xong giao diện với dữ liệu giả, chưa đưa lên S3|
 
 Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả state machine và DLQ.
 
@@ -68,10 +68,54 @@ Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả
 
 * Phải kiểm tra bằng request đã ký (AWS CLI). Mở link bằng trình duyệt luôn nhận `403` vì bucket đã chặn truy cập công khai, nên không chứng minh được policy có tác dụng
 
-### 4. Minh chứng (`docs/evidence/week4/`)
+### 4. Pipeline v2: Step Functions và DLQ
+
+**Vì sao cần**
+
+* `pipeline-v1` là Lambda đứng chờ 3 Lambda khác, nên mỗi ảnh chiếm 2 Lambda cùng lúc
+* Ảnh lỗi ở v1 không được giữ lại để xử lý lại
+
+**Cách hoạt động** (`infra/parking_pipeline.asl.json`)
+
+* Step Functions gọi lần lượt `plate-detect`, `read-text`, `process-entry-exit`, không có Lambda nào phải chờ
+* Lỗi quá tải: retry tối đa 6 lần, thời gian chờ tăng dần. Jitter làm thời gian chờ ngẫu nhiên để các ảnh không thử lại cùng lúc
+* Lỗi khác: retry tối đa 2 lần. Hết lượt thì gửi vào `recognition-dlq`
+* Không đọc được biển số: không retry vì cùng một ảnh cho cùng kết quả, gửi thẳng vào DLQ
+
+**Kiểm tra**
+
+* `tests/stepfunctions/run_local.py` chạy state machine trên Step Functions Local. Lambda và SQS được giả lập, nên test này kiểm tra luồng xử lý, không kiểm tra quyền và Lambda thật
+
+### 5. Trang web tĩnh
+
+* `web/` là HTML/CSS/JavaScript thuần, không cần build nên đưa thẳng lên S3 được
+* `API_BASE` trong `config.js` để trống thì dùng dữ liệu giả, điền URL thì gọi API thật
+* Ảnh được trình duyệt gửi thẳng lên S3 bằng presigned URL, nên bucket cần CORS cho phép `PUT`
+* Trang còn cần 3 route chưa có: `GET /result`, `GET /sessions`, `GET /stats`
+* `tests/web/check_web.mjs` mở trang bằng Playwright và chạy 29 kiểm tra
+
+### 6. Chi phí v1 và v2
+
+Ước tính cho 1.000 ảnh, đơn giá `us-east-1` ngày 02/01/2027, chưa trừ free tier:
+
+|Thành phần|v1|v2|
+|-|-|-|
+|Rekognition|$1.000|$1.000|
+|`plate-detect` warm: 2 GB × 0,376 giây|$0.013|$0.013|
+|Điều phối|$0.021: 0,25 GB × khoảng 5 giây|$0.125: 5 state transition|
+|Tổng|$1.03|$1.14|
+
+* Đơn giá: Lambda $0.0000166667 mỗi GB-giây, Step Functions Standard $0.000025 mỗi state transition, Rekognition $0.001 mỗi ảnh
+* 5 giây là thời gian đo từ phía client ở tuần 3, nên chi phí điều phối của v1 chỉ là ước tính
+* v2 đắt hơn khoảng 10%, đổi lại có retry, DLQ và lịch sử từng bước
+
+### 7. Minh chứng (`docs/evidence/week4/`)
 
 |Ảnh|Nội dung|
 |-|-|
 |01|Cấu hình throttling trên stage `$default`|
 |03|Bucket policy chỉ nhận HTTPS|
 |04|Cùng một lệnh: HTTP bị từ chối, HTTPS chạy được|
+|05|Kết quả test 5 tình huống trên Step Functions Local|
+|06|Kết quả 29 kiểm tra trang web|
+|07, 08|Giao diện web trên máy tính và điện thoại, dữ liệu giả|
