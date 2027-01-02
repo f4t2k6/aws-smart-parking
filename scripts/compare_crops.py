@@ -16,7 +16,7 @@ from normalize import normalize_plate
 
 RAW = ROOT / "data" / "raw"
 detector = PlateDetector(ROOT / "src/lambdas/plate_detect/model/best.onnx")
-rekognition = boto3.client("rekognition", region_name="us-east-1")
+rekognition = boto3.client("rekognition")
 
 
 def on_canvas(crop, factor=3):

@@ -6,10 +6,11 @@
 |-|-|-|
 |1|Throttling cho HTTP API|Xong|
 |2|Bucket chỉ nhận HTTPS|Xong|
-|3|SAM template: Step Functions, retry có giới hạn, SQS DLQ|Xong code, test giả lập 5/5, chưa deploy|
+|3|SAM template: Step Functions, retry có giới hạn, SQS DLQ|Xong, đã chạy trên AWS một lượt vào và ra|
 |4|CloudWatch dashboard + cảnh báo SNS|Chưa làm|
 |5|Athena thống kê theo giờ|Chưa làm|
 |6|Trang web tĩnh trên S3|Xong giao diện với dữ liệu giả, chưa đưa lên S3|
+|7|Dựng lại hệ thống trên tài khoản AWS cá nhân|Xong phần đã có ở Learner Lab, 19 tài nguyên|
 
 Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả state machine và DLQ.
 
@@ -109,7 +110,28 @@ Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả
 * 5 giây là thời gian đo từ phía client ở tuần 3, nên chi phí điều phối của v1 chỉ là ước tính
 * v2 đắt hơn khoảng 10%, đổi lại có retry, DLQ và lịch sử từng bước
 
-### 7. Minh chứng (`docs/evidence/week4/`)
+### 7. Tài khoản AWS cá nhân (gói Free)
+
+**Hai loại giới hạn**
+
+* Tiền và thời gian: $100 credit, hết hạn 02/07/2027. Hết một trong hai thì tài khoản bị khoá, dữ liệu bị xoá sau 90 ngày nếu không nâng cấp
+* Quota: mức tải tối đa, đặt riêng cho từng tài khoản và từng Region. Ví dụ số Lambda chạy cùng lúc, số lần gọi Rekognition mỗi giây
+
+**Cần nhớ**
+
+* Gói Free không tính phí. Nâng lên gói Paid thì không quay lại Free được
+* Tài khoản mới có quota Lambda thấp hơn mặc định 1.000. Vượt quota thì request bị từ chối (`429`)
+* Region do AWS gán theo quốc gia, không đổi được trên gói Free
+* Xem quota bằng `aws lambda get-account-settings` và `aws service-quotas list-service-quotas`. Hai lệnh này chỉ đọc, không tạo tải
+* Quota đo được ở `ap-south-1`: 10 Lambda chạy cùng lúc, Rekognition `DetectText` 5 lần/giây
+* Với quota 10 thì không đặt được reserved concurrency, vì AWS bắt buộc chừa lại một phần quota chung. Load test phải đi qua SQS và giới hạn tốc độ ở đó
+
+**Lần chạy đầu trên AWS**
+
+* Xe vào mất 16,0 giây trong Step Functions, xe ra mất 1,4 giây. Phần chênh lệch là cold start: Lambda phải tải image và nạp model ở lần gọi đầu
+* Cuối buổi chạy `aws events disable-rule --name parking-photo-uploaded`. Khi rule tắt, ảnh gửi lên không kích hoạt pipeline nên không tốn phí Rekognition
+
+### 8. Minh chứng (`docs/evidence/week4/`)
 
 |Ảnh|Nội dung|
 |-|-|
@@ -119,3 +141,9 @@ Bước 4 làm sau bước 3 vì dashboard và cảnh báo phải theo dõi cả
 |05|Kết quả test 5 tình huống trên Step Functions Local|
 |06|Kết quả 29 kiểm tra trang web|
 |07, 08|Giao diện web trên máy tính và điện thoại, dữ liệu giả|
+|09|Gói Free của tài khoản cá nhân: còn $100 credit, hết hạn 02/07/2027|
+|10|Quota của tài khoản cá nhân|
+|11|Repository `plate-detect` trên ECR|
+|12|19 tài nguyên của stack `smart-parking`, đã che ID của API|
+|13|Sơ đồ một lần chạy `parking-pipeline` thành công|
+|14|Kết quả lượt vào và ra đầu tiên|

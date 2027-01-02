@@ -12,8 +12,8 @@ from urllib.request import Request, urlopen
 import boto3
 
 API_NAME = "smart-parking-api"
-BUCKET = "smart-parking-24110118-use1"
-REGION = "us-east-1"
+REGION = boto3.Session().region_name  # from the AWS CLI configuration
+BUCKET = f"smart-parking-24110118-{REGION}"
 WAIT_SECONDS = 90
 TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
 
@@ -52,7 +52,7 @@ def wait_for_event(key):
         except s3.exceptions.NoSuchKey:
             time.sleep(1)
     sys.exit("No event after 90 s: the plate was unreadable, the vehicle was already "
-             "inside / not inside, or a function failed. Check the pipeline-v1 logs.")
+             "inside / not inside, or a function failed. Check the parking-pipeline executions.")
 
 
 if __name__ == "__main__":

@@ -7,3 +7,5 @@
 |01/01|- Pipeline v2 bằng Step Functions và SQS DLQ, SAM template cho toàn hệ thống, runbook dựng lại. Chưa deploy lên AWS<br />(`infra/parking_pipeline.asl.json`, `infra/full-stack/`, `docs/runbook/aws-rebuild.md`)|Cloud/DevOps Engineer|1h|
 |01/01|- Trang web tĩnh: gửi ảnh, thống kê theo ngày, danh sách phiên; kiểm thử trên trình duyệt với dữ liệu giả<br />(`web/`, `tests/web/`, `docs/evidence/week4/06–08`)|Frontend Developer|1h|
 |02/01|- So sánh chi phí v1 và v2, chạy lại test Step Functions, cập nhật tài liệu, viết báo cáo tuần 4<br />(`tests/stepfunctions/`, `docs/evidence/week4/05`)|Project Manager|1h|
+|02/01|- Mở tài khoản AWS cá nhân gói Free để thay Learner Lab, xác nhận credit và thời hạn: còn $100, hết hạn 02/07/2027<br />- Liệt kê rủi ro của gói Free trước khi dựng lại hệ thống<br />(`docs/evidence/week4/09`)|Cloud/DevOps Engineer|0.5h|
+|02/01|- Dựng lại hệ thống trên tài khoản cá nhân: đẩy image `plate-detect:v2` lên ECR, tạo 19 tài nguyên bằng SAM<br />- Chạy thử một xe vào và ra qua Step Functions: 2 lần `SUCCEEDED`, phí 5.000đ, DLQ không có message<br />(`infra/full-stack/`, `docs/evidence/week4/10–14`)|Cloud/DevOps Engineer|2h|

@@ -2,7 +2,7 @@ version = 1.0
 
 [default.deploy.parameters]
 stack_name = "smart-parking"
-region = "us-east-1"
+capabilities = "CAPABILITY_IAM"
 resolve_s3 = true
 confirm_changeset = true
 tags = "Project=smart-parking Owner=24110118 Environment=dev"

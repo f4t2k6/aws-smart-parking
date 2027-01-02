@@ -1,0 +1,11 @@
+First entry and exit on the personal AWS account, 2027-01-02 (UTC+7)
+Commands: scripts/send_photo.py in|out data/raw/img_01.jpg
+
+ENTRY  event 13:19:35  plate 59X350***  fee null  result after 18 s
+EXIT   event 13:20:33  plate 59X350***  fee 5000  result after 5 s
+
+Step Functions executions of parking-pipeline
+  SUCCEEDED  13:19:38.806 -> 13:19:54.792  16.0 s (first call, cold start)
+  SUCCEEDED  13:20:37.739 -> 13:20:39.122   1.4 s (warm)
+
+SQS recognition-dlq: 0 messages

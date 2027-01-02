@@ -1,101 +1,106 @@
 # Dựng lại toàn bộ hệ thống trên AWS
 
-Dùng khi tài khoản Learner Lab bị mất hoặc đổi sang tài khoản mới. Danh sách này lấy từ code trong repo, ảnh minh chứng tuần 1 đến 4 và các lệnh đã chạy.
+Dùng khi chuyển hệ thống sang tài khoản AWS mới. Danh sách này lấy từ code trong repo, ảnh minh chứng tuần 1 đến 4 và các lệnh đã chạy.
 
-- Phần A: làm lại theo thứ tự nào
+- Phần A: làm lại theo thứ tự nào. Viết cho **tài khoản AWS cá nhân**, khác biệt của Learner Lab ở A6
 - Phần B: toàn bộ cấu hình cũ, và bản dựng lại khác gì
 - Phần C: những phần chưa làm trên AWS
 
-Lệnh viết cho CMD, chạy tại thư mục gốc của repo. Thay `<ACCOUNT_ID>` bằng Account ID 12 số của tài khoản mới.
+Lệnh viết cho CMD, chạy tại thư mục gốc của repo. Thay `<ACCOUNT_ID>` bằng Account ID 12 số và `<REGION>` bằng Region của project. Không ghi Account ID vào file trong repo.
 
 ## A. Các bước dựng lại
 
 ### A0. Quy định phải nhớ trước khi chạy
 
-- Lab cho tối đa **10 Lambda chạy cùng lúc** trong cả tài khoản. Vượt có thể bị khoá tài khoản và xoá hết resource
-- Không chạy `scripts/test_throttling.py` và load test cho đến khi có bước kiểm tra trần ở A5
-- Chỉ dùng `us-east-1`. Không tạo IAM role, luôn dùng `LabRole`
+- Region do AWS chọn theo quốc gia lúc đăng ký và không đổi được. Việt Nam là `ap-south-1` (Mumbai)
+- Không dùng root user để chạy lệnh. Không tạo access key dài hạn, chỉ dùng `aws login`
+- Không chạy `scripts/test_throttling.py` và load test cho đến khi biết giới hạn số Lambda chạy cùng lúc ở A2
+- Gói miễn phí dùng credit, có thời hạn. Kiểm tra credit còn lại trong AWS Settings sau mỗi buổi làm
 
 ### A1. Nối máy với tài khoản mới
 
-1. Start Lab, chờ đèn xanh. AWS Details → Show → copy đoạn credentials
-2. Chạy:
+`aws login` cần AWS CLI từ 2.32.0:
 
 ```
-uv run python scripts\update_credentials.py
-aws configure set region us-east-1
+aws --version
+```
+
+Cất file credentials cũ của Learner Lab, vì AWS CLI ưu tiên file này hơn cấu hình mới. Nếu báo không tìm thấy file thì bỏ qua:
+
+```
+ren "%USERPROFILE%\.aws\credentials" credentials.lab-old
+```
+
+Đăng nhập. Nếu được hỏi Region thì nhập Region của project:
+
+```
+aws login --profile signin
+```
+
+Cho profile mặc định lấy credentials từ lần đăng nhập này. Cách này giúp SAM CLI và các script Python dùng được mà không cần cài thêm gì:
+
+```
+aws configure set credential_process "aws configure export-credentials --profile signin --format process"
+aws configure set region <REGION>
 aws sts get-caller-identity --query Account
 ```
 
-- Dòng cuối in ra Account ID mới
-- `update_credentials.py` sẽ báo lỗi `NoSuchBucket` hoặc `AccessDenied` vì bucket chưa có. Ở bước này lỗi đó là bình thường, credentials đã được lưu
+Dòng cuối in ra Account ID. Phiên đăng nhập kéo dài tối đa 12 giờ, hết hạn thì chạy lại `aws login --profile signin`. `update_credentials.py` chỉ dùng cho Learner Lab.
 
-### A2. Xem tài khoản còn gì
+### A2. Kiểm tra tài khoản
 
 ```
+aws lambda get-account-settings --query AccountLimit
 aws s3 ls
 aws lambda list-functions --query "Functions[].FunctionName"
-aws dynamodb list-tables
-aws apigatewayv2 get-apis --query "Items[].Name"
-aws ecr describe-repositories --query "repositories[].repositoryName"
 ```
 
-- **Còn đủ** `smart-parking-24110118-use1`, 5 Lambda, `ParkingSessions`, `smart-parking-api`, `plate-detect`: không dựng lại. Chỉ đặt trần cho từng Lambda (phần B3) rồi triển khai `infra/template.yaml`
-- **Không còn gì**: làm tiếp A3
-- **Còn một phần**: dừng lại. Stack ở A4 sẽ lỗi nếu trùng tên với resource đang có
+- `ConcurrentExecutions` là số Lambda được chạy cùng lúc. Tài khoản mới có thể chỉ có 10. Vượt giới hạn thì AWS từ chối request (mã 429)
+- Hai lệnh sau phải không có bucket hay Lambda nào trùng tên với project
 
-Lab có sẵn 2 Lambda của riêng nó, đó không phải của project.
-
-### A3. Kiểm tra LabRole và đẩy image lên ECR
-
-```
-aws iam get-role --role-name LabRole --query Role.AssumeRolePolicyDocument.Statement[].Principal
-```
-
-Phải có `lambda.amazonaws.com`, `states.amazonaws.com`, `events.amazonaws.com`. Thiếu một trong ba thì dừng lại.
+### A3. Đẩy image lên ECR
 
 Mở Docker Desktop rồi chạy:
 
 ```
 aws ecr create-repository --repository-name plate-detect --image-scanning-configuration scanOnPush=true --tags Key=Project,Value=smart-parking Key=Owner,Value=24110118 Key=Environment,Value=dev
-aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com
-docker build --platform linux/amd64 --provenance=false -t <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/plate-detect:v2 src\lambdas\plate_detect
-docker push <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/plate-detect:v2
+set DCFG=%TEMP%\docker-ecr
+mkdir "%DCFG%"
+echo {"auths":{"<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com":{}}}> "%DCFG%\config.json"
+aws ecr get-login-password | docker --config "%DCFG%" login --username AWS --password-stdin <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com
+docker build --platform linux/amd64 --provenance=false -t <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/plate-detect:v2 src\lambdas\plate_detect
+docker --config "%DCFG%" push <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/plate-detect:v2
+rmdir /s /q "%DCFG%"
 ```
+
+Thư mục `%DCFG%` giữ mật khẩu ECR tạm thời. Không dùng `docker login` thông thường, vì trên Windows lệnh đó báo lỗi `The stub received bad data`.
 
 Image phải có trước, vì Lambda `plate-detect` được tạo từ image này. `--provenance=false` là bắt buộc, thiếu nó Lambda có thể không nhận image.
 
 ### A4. Tạo toàn bộ phần còn lại bằng một lệnh
 
+Cài SAM CLI nếu chưa có: `uv tool install --python 3.13 aws-sam-cli`
+
 ```
 cd infra\full-stack
 sam validate --lint
-sam deploy --image-repository <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/plate-detect
+sam deploy --image-repository <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/plate-detect
 cd ..\..
 ```
 
-- SAM liệt kê **13 resource**, tất cả đều là `+ Add`, và không có dòng nào là `AWS::IAM::Role`. Đúng thì gõ `y`
+- SAM liệt kê **19 resource**, tất cả đều là `+ Add`, trong đó có 6 dòng `AWS::IAM::Role`. Đúng thì gõ `y`
 - SAM tự tạo thêm một bucket `aws-sam-cli-managed-default-...` để chứa file triển khai. Nhớ xoá bucket này lúc dọn tài nguyên
 
 Nếu lỗi:
 
 | Báo lỗi | Cách xử lý |
 |-|-|
-| `BucketAlreadyExists` | Tên bucket là duy nhất toàn cầu, tài khoản cũ có thể còn giữ tên. Thêm `--parameter-overrides BucketName=smart-parking-24110118-use1-v2` vào lệnh deploy, rồi đổi tên bucket ở các file trong phần B9 |
-| Lỗi ở `ReservedConcurrentExecutions` | Lab không cho đặt trần. Dừng lại, không được test đồng thời |
-| Không assume được `LabRole` | Xem lại kết quả A3 |
+| `BucketAlreadyExists` | Tên bucket là duy nhất toàn cầu. Thêm `--parameter-overrides BucketPrefix=smart-parking-24110118-v2` vào lệnh deploy, rồi sửa tên bucket trong `scripts/send_photo.py` |
+| `explicit deny in a service control policy` | Gói miễn phí chặn thao tác hoặc Region đó. Kiểm tra lại `<REGION>` |
+| Lỗi ở `ReservedConcurrentExecutions` | Giới hạn của tài khoản quá thấp. Để `ReserveConcurrency=false` (mặc định) |
 | Stack ở trạng thái `ROLLBACK_COMPLETE` | Chạy `aws cloudformation delete-stack --stack-name smart-parking`, sửa nguyên nhân rồi deploy lại |
 
 ### A5. Kiểm tra
-
-Trần của từng Lambda, phải lần lượt là 2, 2, 2, 1:
-
-```
-aws lambda get-function-concurrency --function-name get-upload-url
-aws lambda get-function-concurrency --function-name plate-detect
-aws lambda get-function-concurrency --function-name read-text
-aws lambda get-function-concurrency --function-name process-entry-exit
-```
 
 Chạy thử một xe vào rồi ra, chờ lệnh đầu có kết quả rồi mới chạy lệnh sau:
 
@@ -111,10 +116,26 @@ Xem nhanh trên Console:
 - [ ] S3: Versioning bật, Block Public Access bật, bucket policy `DenyInsecureTransport`, EventBridge bật, đủ 3 tag
 - [ ] DynamoDB: `ParkingSessions` On-demand, PITR bật 35 ngày
 - [ ] API Gateway: route `POST /upload-url`, CORS, throttling 5/giây và burst 2
-- [ ] Lambda: 4 hàm, role `LabRole`
+- [ ] Lambda: 4 hàm, mỗi hàm một role riêng
 - [ ] Step Functions: `parking-pipeline` có 2 lần chạy `Succeeded`
 - [ ] SQS: `recognition-dlq` không có message
 - [ ] EventBridge: rule `parking-photo-uploaded` ở trạng thái Enabled
+
+Cuối mỗi buổi tắt pipeline để ảnh gửi lên không tốn phí. Buổi sau bật lại bằng `enable-rule`:
+
+```
+aws events disable-rule --name parking-photo-uploaded
+```
+
+### A6. Nếu dùng lại Learner Lab
+
+- Region `us-east-1`. Lấy credentials trong AWS Details rồi chạy `uv run python scripts\update_credentials.py` (lỗi `NoSuchBucket` khi chưa có bucket là bình thường)
+- Lab cho tối đa 10 Lambda chạy cùng lúc, vượt có thể bị khoá tài khoản và xoá hết resource. Lab không cho tạo IAM role. Vì vậy thêm vào lệnh deploy: `--parameter-overrides UseLabRole=true ReserveConcurrency=true`. Khi đó SAM liệt kê 13 resource và không có `AWS::IAM::Role`
+- `LabRole` phải cho phép `lambda`, `states` và `events`. Kiểm tra trước khi deploy:
+
+```
+aws iam get-role --role-name LabRole --query Role.AssumeRolePolicyDocument.Statement[].Principal
+```
 
 ## B. Toàn bộ cấu hình
 
@@ -124,8 +145,8 @@ Cột "Cũ" là cấu hình trên tài khoản đã bị khoá. Cột "Dựng l�
 
 | Mục | Giá trị |
 |-|-|
-| Region | `us-east-1` |
-| Role cho mọi dịch vụ | `LabRole` |
+| Region | Cũ: `us-east-1`. Tài khoản cá nhân: theo Region của project |
+| Role | Cũ: `LabRole` cho mọi dịch vụ. Dựng lại: 6 role riêng, mỗi role chỉ có quyền mà code cần |
 | Tag | `Project=smart-parking`, `Owner=24110118`, `Environment=dev` |
 | Mạng | Không tạo VPC riêng |
 
@@ -133,7 +154,7 @@ Cột "Cũ" là cấu hình trên tài khoản đã bị khoá. Cột "Dựng l�
 
 | Mục | Cũ | Dựng lại |
 |-|-|-|
-| Tên bucket | `smart-parking-24110118-use1` | Giữ nguyên |
+| Tên bucket | `smart-parking-24110118-use1` | `smart-parking-24110118-<REGION>` |
 | Block all public access | Bật | Giữ nguyên |
 | Mã hoá | SSE-S3 (AES256) | Giữ nguyên |
 | Versioning | Bật | Giữ nguyên |
@@ -168,7 +189,7 @@ Không cần tạo folder bằng tay, S3 tự có prefix khi có file.
 
 ### B3. Lambda
 
-Tất cả chạy x86_64, role `LabRole`.
+Tất cả chạy x86_64. Trần chỉ được đặt khi deploy với `ReserveConcurrency=true`, cần giới hạn tài khoản từ 17 trở lên vì AWS luôn giữ lại 10.
 
 | Hàm | Runtime | RAM | Timeout | Handler | Trần chạy cùng lúc |
 |-|-|-|-|-|-|
@@ -186,7 +207,7 @@ Biến môi trường:
 
 | Hàm | Biến |
 |-|-|
-| `get-upload-url` | `BUCKET_NAME=smart-parking-24110118-use1`, `UPLOAD_PREFIX=raw-images/`, `URL_EXPIRES=300` |
+| `get-upload-url` | `BUCKET_NAME=smart-parking-24110118-<REGION>`, `UPLOAD_PREFIX=raw-images/`, `URL_EXPIRES=300` |
 | `process-entry-exit` | `TABLE_NAME=ParkingSessions`, `FIRST_BLOCK_HOURS=2`, `FIRST_BLOCK_FEE=5000`, `HOURLY_FEE=2000`, `DAILY_CAP=30000` |
 | `plate-detect` | Không đặt. Mặc định trong code: `MIN_CONFIDENCE=0.1` |
 | `read-text` | Không có |
@@ -210,12 +231,12 @@ Biến môi trường:
 | Route | `POST /upload-url` → `get-upload-url`, payload 2.0 | Giữ nguyên |
 | Stage | `$default`, auto-deploy bật | Giữ nguyên |
 | CORS | Origin `*`, method `POST, OPTIONS`, header `content-type` | Giữ nguyên |
-| Throttling | Rate 5, burst 10 | Rate 5, **burst 2** vì burst 10 quá sát giới hạn của Lab |
+| Throttling | Rate 5, burst 10 | Rate 5, **burst 2** vì tài khoản có thể chỉ chạy được 10 Lambda cùng lúc |
 | URL | Mất theo tài khoản cũ | URL mới. `send_photo.py` tự tìm theo tên API nên không phải sửa |
 
 ### B6. Step Functions, SQS, EventBridge
 
-Phần này mới, chưa từng chạy trên AWS. Đã chạy đúng 5 tình huống trên bản giả lập Step Functions.
+Phần này không có ở bản cũ. Đã chạy đúng một lượt vào và ra trên AWS ngày 02/01/2027, và 5 tình huống trên bản giả lập Step Functions.
 
 | Resource | Cấu hình |
 |-|-|
@@ -229,6 +250,8 @@ Phần này mới, chưa từng chạy trên AWS. Đã chạy đúng 5 tình hu�
 Không phải tạo gì. `read-text` gọi `DetectText` trên ảnh trong `crops/`.
 
 ### B8. `pipeline-v1` (không dựng lại mặc định)
+
+Các lệnh dưới đây viết cho Learner Lab, phải đổi role, tên bucket và Region nếu dùng ở tài khoản khác.
 
 Step Functions thay cho hàm này. Số đo của v1 đã có trong minh chứng tuần 3. Chỉ dựng lại nếu cần đo thêm để so sánh, **và chỉ sau khi A5 đạt**:
 
@@ -256,7 +279,9 @@ aws s3api put-bucket-notification-configuration --bucket smart-parking-24110118-
 | Khi | File |
 |-|-|
 | Đổi Account ID | `infra/s3-notification.json` (chỉ khi dùng `pipeline-v1`) |
-| Đổi tên bucket | `scripts/send_photo.py`, `scripts/update_credentials.py`, `tests/events/*.json`, `infra/s3-https-only-policy.json`, `infra/template.yaml`, `infra/samconfig.toml` |
+| Đổi tiền tố tên bucket | `BucketPrefix` trong `infra/full-stack/template.yaml`, `BUCKET` trong `scripts/send_photo.py` |
+
+Region không ghi trong code, script và SAM lấy từ cấu hình AWS CLI. `infra/template.yaml`, `infra/samconfig.toml`, `infra/s3-https-only-policy.json` và `tests/events/` thuộc tài khoản cũ, không dùng khi dựng lại.
 
 ### B10. Dữ liệu
 

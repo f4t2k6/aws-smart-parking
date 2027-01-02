@@ -1,0 +1,18 @@
+Quota of the personal AWS account, read in CloudShell on 2027-01-02 12:52 (UTC+7)
+Excerpt of the output. The commands only read, they create no load.
+
+Region: ap-south-1
+
+$ aws lambda get-account-settings --query AccountLimit
+  ConcurrentExecutions            10
+  UnreservedConcurrentExecutions  10
+
+$ aws service-quotas list-service-quotas --service-code lambda
+  Concurrent executions           10.0      adjustable
+
+$ aws service-quotas list-service-quotas --service-code rekognition
+  DetectText, transactions/second 5.0       adjustable
+
+$ aws service-quotas list-service-quotas --service-code apigateway
+  Throttle rate                   10000.0   adjustable
+  Throttle burst rate             5000.0    not adjustable

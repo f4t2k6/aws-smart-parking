@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "src" / "lambdas" / "read_text"))
 from normalize import normalize_plate
 
 RAW = ROOT / "data" / "raw"
-rekognition = boto3.client("rekognition", region_name="us-east-1")
+rekognition = boto3.client("rekognition")
 
 
 def read_csv(path):

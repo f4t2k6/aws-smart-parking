@@ -3,17 +3,31 @@ Transform: AWS::Serverless-2016-10-31
 Description: Smart parking - the whole system in one stack (upload API, pipeline v2, storage)
 
 Parameters:
-  BucketName:
+  BucketPrefix:
     Type: String
-    Default: smart-parking-24110118-use1
-    Description: S3 names are global. Pick another one if the old account still holds this name.
+    Default: smart-parking-24110118
+    Description: The bucket is named <prefix>-<region>. S3 names are global.
   PlateDetectTag:
     Type: String
     Default: v2
     Description: Image tag in the ECR repository plate-detect (pushed before this deploy)
+  UseLabRole:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: true on AWS Learner Lab, where IAM roles cannot be created
+  ReserveConcurrency:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Cap each function (2 + 2 + 2 + 1 = 7). Needs an account quota of at least 17,
+      because AWS always keeps 10 unreserved. Use true on Learner Lab.
 
-# Learner Lab: at most 10 Lambda environments at once in the whole account.
-# ReservedConcurrentExecutions is a hard cap per function: 2 + 2 + 2 + 1 = 7.
+Conditions:
+  CreateRoles: !Equals [!Ref UseLabRole, "false"]
+  CapFunctions: !Equals [!Ref ReserveConcurrency, "true"]
+
 Globals:
   Function:
     Architectures: [x86_64]
@@ -23,7 +37,7 @@ Resources:
   ParkingBucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Ref BucketName
+      BucketName: !Sub ${BucketPrefix}-${AWS::Region}
       VersioningConfiguration: { Status: Enabled }
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
@@ -72,6 +86,109 @@ Resources:
         PointInTimeRecoveryEnabled: true
         RecoveryPeriodInDays: 35
 
+  # ---------- IAM: one role per function, only what its code calls ----------
+  GetUploadUrlRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Action: sts:AssumeRole, Principal: { Service: lambda.amazonaws.com } }
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: s3:PutObject, Resource: !Sub "${ParkingBucket.Arn}/raw-images/*" }
+
+  PlateDetectRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Action: sts:AssumeRole, Principal: { Service: lambda.amazonaws.com } }
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: s3:GetObject, Resource: !Sub "${ParkingBucket.Arn}/raw-images/*" }
+              - { Effect: Allow, Action: s3:PutObject, Resource: !Sub "${ParkingBucket.Arn}/crops/*" }
+
+  ReadTextRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Action: sts:AssumeRole, Principal: { Service: lambda.amazonaws.com } }
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: rekognition:DetectText, Resource: "*" }
+              - { Effect: Allow, Action: s3:GetObject, Resource: [!Sub "${ParkingBucket.Arn}/crops/*", !Sub "${ParkingBucket.Arn}/raw-images/*"] }
+
+  ProcessEntryExitRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Action: sts:AssumeRole, Principal: { Service: lambda.amazonaws.com } }
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: [dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem], Resource: !GetAtt ParkingSessions.Arn }
+              - { Effect: Allow, Action: s3:PutObject, Resource: !Sub "${ParkingBucket.Arn}/events/*" }
+
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Action: sts:AssumeRole, Principal: { Service: states.amazonaws.com } }
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: lambda:InvokeFunction, Resource: [!GetAtt PlateDetect.Arn, !GetAtt ReadText.Arn, !GetAtt ProcessEntryExit.Arn] }
+              - { Effect: Allow, Action: sqs:SendMessage, Resource: !GetAtt RecognitionDlq.Arn }
+
+  StartPipelineRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Action: sts:AssumeRole, Principal: { Service: events.amazonaws.com } }
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: states:StartExecution, Resource: !Ref ParkingPipeline }
+
   # ---------- Upload API ----------
   UploadApi:
     Type: AWS::Serverless::HttpApi
@@ -89,13 +206,13 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: get-upload-url
-      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      Role: !If [CreateRoles, !GetAtt GetUploadUrlRole.Arn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole"]
       Runtime: python3.14
       Handler: app.lambda_handler
       CodeUri: ../../src/lambdas/get_upload_url
       MemorySize: 128
       Timeout: 10
-      ReservedConcurrentExecutions: 2
+      ReservedConcurrentExecutions: !If [CapFunctions, 2, !Ref AWS::NoValue]
       Environment:
         Variables:
           BUCKET_NAME: !Ref ParkingBucket
@@ -111,36 +228,36 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: plate-detect
-      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      Role: !If [CreateRoles, !GetAtt PlateDetectRole.Arn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole"]
       PackageType: Image
       ImageUri: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/plate-detect:${PlateDetectTag}
       MemorySize: 2048
       Timeout: 60
-      ReservedConcurrentExecutions: 2
+      ReservedConcurrentExecutions: !If [CapFunctions, 2, !Ref AWS::NoValue]
 
   ReadText:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: read-text
-      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      Role: !If [CreateRoles, !GetAtt ReadTextRole.Arn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole"]
       Runtime: python3.14
       Handler: app.lambda_handler
       CodeUri: ../../src/lambdas/read_text
       MemorySize: 256
       Timeout: 30
-      ReservedConcurrentExecutions: 2
+      ReservedConcurrentExecutions: !If [CapFunctions, 2, !Ref AWS::NoValue]
 
   ProcessEntryExit:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: process-entry-exit
-      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      Role: !If [CreateRoles, !GetAtt ProcessEntryExitRole.Arn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole"]
       Runtime: python3.14
       Handler: app.lambda_handler
       CodeUri: ../../src/lambdas/process_entry_exit
       MemorySize: 256
       Timeout: 30
-      ReservedConcurrentExecutions: 1
+      ReservedConcurrentExecutions: !If [CapFunctions, 1, !Ref AWS::NoValue]
       Environment:
         Variables:
           TABLE_NAME: !Ref ParkingSessions
@@ -168,7 +285,7 @@ Resources:
         ReadTextArn: !GetAtt ReadText.Arn
         ProcessEntryExitArn: !GetAtt ProcessEntryExit.Arn
         DlqUrl: !Ref RecognitionDlq
-      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+      Role: !If [CreateRoles, !GetAtt PipelineRole.Arn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole"]
 
   PhotoUploadedRule:
     Type: AWS::Events::Rule
@@ -185,7 +302,7 @@ Resources:
       Targets:
         - Id: parking-pipeline
           Arn: !Ref ParkingPipeline
-          RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole
+          RoleArn: !If [CreateRoles, !GetAtt StartPipelineRole.Arn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole"]
           InputTransformer:
             InputPathsMap:
               bucket: $.detail.bucket.name

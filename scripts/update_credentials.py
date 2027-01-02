@@ -12,8 +12,8 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
-BUCKET = "smart-parking-24110118-use1"
 REGION = "us-east-1"
+BUCKET = f"smart-parking-24110118-{REGION}"
 KEYS = ("aws_access_key_id", "aws_secret_access_key", "aws_session_token")
 CREDENTIALS = Path.home() / ".aws" / "credentials"
 

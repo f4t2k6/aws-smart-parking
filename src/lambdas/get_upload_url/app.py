@@ -14,7 +14,10 @@ EXPIRES = int(os.environ.get("URL_EXPIRES", "300"))
 ALLOWED_TYPES = {"image/jpeg": "jpg", "image/png": "png"}
 VN_TZ = timezone(timedelta(hours=7))
 
-s3 = boto3.client("s3", config=Config(signature_version="s3v4"))
+# "virtual" puts the Region in the URL. Without it, uploads to a new bucket outside
+# us-east-1 can be redirected (HTTP 307) and fail.
+s3 = boto3.client("s3", config=Config(signature_version="s3v4",
+                                      s3={"addressing_style": "virtual"}))
 
 
 def _response(status, body):
